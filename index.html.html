@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DOOR SECURITY ARCADE // VIP TERMINAL</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 for 3D Bloxd.io-style Voxel Parkour -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Orbitron:wght@600;800;900&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #040712;
+      --panel: rgba(11, 19, 38, 0.94);
+      --cyan: #22d3ee;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+    }
+    .font-sci { font-family: 'Orbitron', sans-serif; }
+    .font-mc { font-family: 'Press Start 2P', monospace; }
+    .hud-glass {
+      background: var(--panel);
+      border: 1.5px solid rgba(34, 211, 238, 0.32);
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.12), inset 0 1px 0 rgba(255,255,255,0.08);
+      backdrop-filter: blur(8px);
+    }
+    .stars {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background-image:
+        radial-gradient(1.5px 1.5px at 15% 20%, #fff 70%, transparent 100%),
+        radial-gradient(1px 1px at 80% 10%, #67e8f9 70%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 40% 70%, #fff 70%, transparent 100%),
+        radial-gradient(1px 1px at 90% 85%, #a5f3fc 70%, transparent 100%),
+        radial-gradient(2px 2px at 60% 35%, #e0f2fe 70%, transparent 100%);
+      background-size: 260px 260px; opacity: 0.42;
+      animation: starDrift 48s linear infinite;
+    }
+    @keyframes starDrift { from { background-position: 0 0; } to { background-position: 260px 260px; } }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(245, 158, 11, 0.55); transform: scale(1); }
+      50% { box-shadow: 0 0 26px rgba(245, 158, 11, 0.95); transform: scale(1.04); }
+    }
+    .btn-glow { animation: pulseGlow 1s infinite ease-in-out; }
+    @keyframes redFlash { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+    .flash-red { animation: redFlash 0.5s ease-out forwards; }
+    .sci-btn { transition: transform 0.1s ease, filter 0.15s ease; }
+    .sci-btn:active { transform: scale(0.94); }
+    .chat-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .chat-scroll::-webkit-scrollbar-thumb { background: rgba(34,211,238,0.4); border-radius: 4px; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .mc-btn {
+      background: linear-gradient(180deg, rgba(71,85,105,0.88), rgba(30,41,59,0.9));
+      border: 2px solid rgba(148,163,184,0.85);
+      box-shadow: inset 0 -3px 0 rgba(0,0,0,0.45);
+      backdrop-filter: blur(4px);
+    }
+    .mc-btn:active, .mc-btn.active {
+      background: linear-gradient(180deg, #22c55e, #15803d);
+      border-color: #bbf7d0;
+    }
+    /* Crisp crosshair for 3D First-Person Parkour */
+    .crosshair {
+      position: absolute; top: 50%; left: 50%;
+      width: 14px; height: 14px;
+      transform: translate(-50%, -50%);
+      pointer-events: none; z-index: 20;
+    }
+    .crosshair::before, .crosshair::after {
+      content: ''; position: absolute; background: rgba(255,255,255,0.85);
+      box-shadow: 0 0 3px rgba(0,0,0,0.9);
+    }
+    .crosshair::before { top: 6px; left: 0; width: 14px; height: 2px; }
+    .crosshair::after { left: 6px; top: 0; width: 2px; height: 14px; }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden flex flex-col">
+
+  <!-- Animated Starfield Backdrop -->
+  <div class="stars"></div>
+
+  <!-- Global Error Boundary Banner -->
+  <div id="errorBanner" class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-[120] max-w-xl w-[94vw] px-4 py-2 rounded-xl bg-red-950/95 border border-red-400 text-red-100 font-sci text-xs shadow-2xl"></div>
+
+  <!-- Shared Flash & Toast -->
+  <div id="hitFlash" class="pointer-events-none fixed inset-0 z-[90] hidden bg-red-600/60"></div>
+  <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[95] hidden px-4 py-2 rounded-full bg-slate-900/95 border border-cyan-400 text-cyan-200 font-sci text-xs sm:text-sm tracking-wider shadow-xl text-center"></div>
+
+  <!-- Shared Persistent Top Navigation Bar -->
+  <nav id="globalNav" class="relative z-[80] w-full px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 bg-slate-950/85 border-b border-cyan-500/25 backdrop-blur-md shrink-0">
+    <div class="flex items-center gap-2">
+      <button id="hubBtn" class="sci-btn px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-400/45 text-cyan-200 font-sci text-[11px] sm:text-xs font-bold tracking-wider flex items-center gap-1.5 cursor-pointer">
+        <span>🏠</span><span>ARCADE HUB</span>
+      </button>
+      <span id="activeTitleBadge" class="hidden sm:inline-block px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/30 text-[10px] font-sci text-cyan-300 tracking-widest">
+        VIP SECURITY TERMINAL
+      </span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="globalMuteBtn" class="sci-btn px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-400/45 text-cyan-200 font-sci text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+        <span id="globalMuteIcon">🔊</span>
+        <span id="globalMuteText" class="hidden sm:inline">SOUND ON</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Main Workspace Area -->
+  <main class="relative z-10 flex-1 min-h-0 w-full overflow-hidden">
+
+    <!-- ================= SCREEN 0: ARCADE HUB ================= -->
+    <section id="hubScreen" class="w-full h-full overflow-y-auto flex items-center justify-center p-4">
+      <div class="w-full max-w-4xl flex flex-col items-center gap-6 my-auto">
+        <div class="text-center flex flex-col items-center gap-2">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-sci text-[10px] sm:text-xs tracking-widest">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+            DOOR SECURITY ARCADE // BEAT EITHER GAME FOR VIP CODE
+          </div>
+          <h1 class="font-sci text-2xl sm:text-4xl font-black tracking-wider text-white">
+            SELECT YOUR CHALLENGE
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-300 max-w-lg">
+            Choose a game below. Winning either one generates a fresh random <span class="text-emerald-400 font-bold">VIP-XXXX-XX</span> secret door code with confetti.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 w-full">
+          <!-- CARD 1: SPACE SUS -->
+          <div class="hud-glass rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 border-cyan-400/40 hover:border-cyan-300 transition-colors">
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between">
+                <span class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-400/40 text-red-300 font-sci text-[10px] font-bold">GAME 1</span>
+                <span class="text-[11px] font-sci text-cyan-300">8 ROOMS • 10 PLAYERS</span>
+              </div>
+              <div class="flex justify-center py-1">
+                <svg viewBox="0 0 180 110" class="w-36 h-20">
+                  <g transform="translate(22, 10)">
+                    <rect x="6" y="34" width="14" height="30" rx="7" fill="#0891b2" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="16" y="16" width="46" height="58" rx="23" fill="#22d3ee" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="18" y="60" width="16" height="22" rx="7" fill="#22d3ee" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="42" y="60" width="16" height="22" rx="7" fill="#22d3ee" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="34" y="28" width="32" height="20" rx="10" fill="#e0f2fe" stroke="#0f172a" stroke-width="4"/>
+                  </g>
+                  <g transform="translate(96, 10)">
+                    <rect x="6" y="34" width="14" height="30" rx="7" fill="#991b1b" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="16" y="16" width="46" height="58" rx="23" fill="#ef4444" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="18" y="60" width="16" height="22" rx="7" fill="#ef4444" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="42" y="60" width="16" height="22" rx="7" fill="#ef4444" stroke="#0f172a" stroke-width="4"/>
+                    <rect x="34" y="28" width="32" height="20" rx="10" fill="#fecaca" stroke="#0f172a" stroke-width="4"/>
+                    <line x1="38" y1="38" x2="62" y2="38" stroke="#ef4444" stroke-width="3"/>
+                  </g>
+                </svg>
+              </div>
+              <h2 class="font-sci text-xl font-black text-white text-center">SPACE SUS</h2>
+              <p class="text-xs text-slate-300 text-center leading-relaxed">
+                Social deduction with 2 hidden Impostors, 6 interactive tasks, CCTV, vents, crimes, proximity chat alliances, and untimed meetings.
+              </p>
+              <div class="grid grid-cols-2 gap-2 bg-slate-950/70 p-1 rounded-xl border border-slate-700">
+                <button id="hubRoleCrew" class="sci-btn py-2 rounded-lg text-[11px] font-sci font-bold bg-cyan-500 text-slate-950 cursor-pointer">CREWMATE</button>
+                <button id="hubRoleRand" class="sci-btn py-2 rounded-lg text-[11px] font-sci font-bold text-slate-300 cursor-pointer">RANDOM ROLE</button>
+              </div>
+            </div>
+            <button id="launchSpaceSusBtn" class="sci-btn w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-600 text-slate-950 font-sci font-black text-sm tracking-widest shadow-lg cursor-pointer">
+              PLAY SPACE SUS
+            </button>
+          </div>
+
+          <!-- CARD 2: 3D BLOXD.IO-STYLE MINECRAFT PARKOUR -->
+          <div class="hud-glass rounded-3xl p-5 sm:p-6 flex flex-col justify-between gap-4 border-emerald-400/40 hover:border-emerald-300 transition-colors">
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between">
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-sci text-[10px] font-bold">GAME 2</span>
+                <span class="text-[11px] font-sci text-emerald-300">3D VOXEL • B-HOP</span>
+              </div>
+              <div class="flex justify-center py-2">
+                <svg viewBox="0 0 180 90" class="w-40 h-20">
+                  <!-- Grass Block 3D isometric -->
+                  <polygon points="40,36 68,22 96,36 68,50" fill="#22c55e" stroke="#0f172a" stroke-width="2.5"/>
+                  <polygon points="40,36 68,50 68,78 40,64" fill="#7c4d25" stroke="#0f172a" stroke-width="2.5"/>
+                  <polygon points="68,50 96,36 96,64 68,78" fill="#5b3719" stroke="#0f172a" stroke-width="2.5"/>
+                  <!-- Gold Checkpoint -->
+                  <polygon points="98,28 118,18 138,28 118,38" fill="#fde047" stroke="#0f172a" stroke-width="2.5"/>
+                  <polygon points="98,28 118,38 118,58 98,48" fill="#eab308" stroke="#0f172a" stroke-width="2.5"/>
+                  <polygon points="118,38 138,28 138,48 118,58" fill="#ca8a04" stroke="#0f172a" stroke-width="2.5"/>
+                  <!-- Nether Portal -->
+                  <rect x="142" y="12" width="28" height="58" fill="#1e1b4b" stroke="#0f172a" stroke-width="3"/>
+                  <rect x="148" y="18" width="16" height="46" fill="#a855f7"/>
+                </svg>
+              </div>
+              <h2 class="font-sci text-xl font-black text-white text-center">MINECRAFT PARKOUR 3D</h2>
+              <p class="text-xs text-slate-300 text-center leading-relaxed">
+                True 3D first-person Bloxd.io-style parkour! Sprint-jump, chain <span class="text-cyan-300 font-bold">B-Hops</span>, slide on ice, bounce on slime, and reach the Nether Portal.
+              </p>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="launchMcOkayBtn" class="sci-btn py-3 rounded-xl bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950 font-sci font-black text-xs tracking-wider shadow-lg cursor-pointer">
+                  OKAY (NORMAL)
+                </button>
+                <button id="launchMcHardBtn" class="sci-btn py-3 rounded-xl bg-gradient-to-b from-amber-500 to-red-600 text-white font-sci font-black text-xs tracking-wider shadow-lg cursor-pointer">
+                  DIFFICULT (HARD)
+                </button>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-400 text-center">
+              PC: Click to Look, WASD, Shift Sprint, Space Jump, C Crouch &bull; Mobile: Drag + Touch Pads
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SCREEN 1: SPACE SUS GAME ================= -->
+    <section id="spaceSusScreen" class="hidden w-full h-full flex flex-col p-1.5 sm:p-2.5 gap-1.5">
+      <header class="hud-glass rounded-2xl px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-col gap-0.5 flex-1 max-w-[230px] sm:max-w-xs">
+          <div class="flex items-center justify-between text-[10px] font-sci tracking-wider">
+            <span class="text-emerald-400 font-bold">TASKS</span>
+            <span id="ssTaskPctText" class="text-white">0 / 0 (0%)</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-700">
+            <div id="ssTaskProgressBar" class="h-full w-0 bg-gradient-to-r from-emerald-500 to-lime-400 transition-all duration-300"></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 flex-wrap justify-center">
+          <span id="ssRoleBadge" class="px-2 py-0.5 rounded-md font-sci text-[10px] font-bold bg-cyan-500/20 border border-cyan-400/50 text-cyan-300">CREW</span>
+          <span id="ssAllyBadge" class="px-2 py-0.5 rounded-md font-sci text-[10px] font-bold bg-emerald-500/20 border border-emerald-400/50 text-emerald-300">0 ALLIES</span>
+          <span id="ssAliveBadge" class="hidden sm:inline px-2 py-0.5 rounded-md font-sci text-[10px] font-bold bg-slate-900 border border-slate-600 text-slate-200">10 ALIVE</span>
+          <span id="ssLightsBadge" class="hidden px-2 py-0.5 rounded-md font-sci text-[10px] font-bold bg-red-600/30 border border-red-400 text-red-200 animate-pulse">⚡ LIGHTS OFF</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="ssLiveChatToggleBtn" class="sci-btn px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/60 text-[11px] font-sci font-bold text-emerald-200 cursor-pointer">CHAT</button>
+          <button id="ssSabLightsBtn" class="hidden sci-btn px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[11px] font-sci font-bold text-amber-200 cursor-pointer">SABOTAGE</button>
+          <button id="ssToggleMapBtn" class="sci-btn px-2 py-1 rounded-lg bg-slate-900 border border-cyan-500/40 text-[11px] font-sci text-cyan-200 cursor-pointer">MAP</button>
+        </div>
+      </header>
+
+      <div id="ssCanvasWrap" class="relative flex-1 min-h-0 hud-glass rounded-2xl overflow-hidden">
+        <canvas id="ssCanvas" class="bg-[#050914]"></canvas>
+        <div class="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-slate-950/85 border border-cyan-400/35 text-[10px] font-sci tracking-wider text-cyan-200">
+          LOC: <span id="ssRoomLabel" class="text-white">CAFETERIA</span>
+        </div>
+        <div id="ssMiniMapWrap" class="pointer-events-none absolute top-2.5 right-2.5 w-36 h-24 sm:w-44 sm:h-28 hud-glass rounded-xl p-1 opacity-95">
+          <canvas id="ssMiniMapCanvas"></canvas>
+        </div>
+
+        <!-- Proximity Hallway Chat Drawer -->
+        <aside id="ssLiveChatDrawer" class="hidden absolute left-2.5 top-12 bottom-28 w-72 sm:w-80 max-w-[92vw] z-30 hud-glass rounded-2xl border-emerald-400/50 flex flex-col overflow-hidden">
+          <div class="px-3 py-2 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
+            <div>
+              <div class="font-sci text-[10px] tracking-widest text-emerald-300 font-bold">PROXIMITY CHAT &amp; ALLIANCES</div>
+              <div id="ssNearbyCrewLabel" class="text-[10px] text-slate-400">Nearby: nobody</div>
+            </div>
+            <button id="ssCloseLiveChatBtn" class="sci-btn px-2 py-0.5 rounded bg-slate-800 text-xs text-slate-200 cursor-pointer">✕</button>
+          </div>
+          <div id="ssLiveChatLog" class="flex-1 p-2.5 overflow-y-auto chat-scroll flex flex-col gap-1.5 text-xs"></div>
+          <div class="px-2 py-1 bg-slate-900/90 border-t border-slate-800 flex gap-1.5 overflow-x-auto chat-scroll shrink-0">
+            <button data-live="team up with me" class="ss-live-chip sci-btn shrink-0 px-2 py-0.5 rounded-full bg-emerald-900/70 border border-emerald-500/50 text-[10px] text-emerald-200 cursor-pointer">Team up</button>
+            <button data-live="watch my back" class="ss-live-chip sci-btn shrink-0 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-200 cursor-pointer">Watch back</button>
+            <button data-live="who looks sus to you?" class="ss-live-chip sci-btn shrink-0 px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-200 cursor-pointer">Who's sus?</button>
+          </div>
+          <div class="p-2 bg-slate-900 border-t border-slate-700 flex gap-1.5 shrink-0">
+            <input id="ssLiveChatInput" type="text" maxlength="120" placeholder="Form alliance or chat..." class="flex-1 min-w-0 bg-slate-950 text-white text-xs rounded-xl px-2.5 py-1.5 border border-slate-600 focus:border-emerald-400 outline-none" />
+            <button id="ssSendLiveChatBtn" class="sci-btn px-2.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-sci font-black text-[10px] cursor-pointer">SEND</button>
+          </div>
+        </aside>
+
+        <!-- Space Sus Controls -->
+        <div class="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-end justify-between gap-2">
+          <div id="ssJoyBase" class="pointer-events-auto relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-950/55 border-2 border-cyan-400/40 flex items-center justify-center touch-none">
+            <div id="ssJoyKnob" class="w-10 h-10 rounded-full bg-cyan-400/80 border-2 border-white shadow-[0_0_12px_#22d3ee] pointer-events-none"></div>
+          </div>
+          <div class="pointer-events-auto flex flex-wrap justify-end items-end gap-2 max-w-[260px]">
+            <button id="ssDashBtn" class="sci-btn w-14 h-14 sm:w-16 sm:h-16 rounded-full font-sci font-black text-[10px] border-2 bg-cyan-600/85 border-cyan-200 text-white shadow-lg flex flex-col items-center justify-center cursor-pointer">
+              <span>💨</span><span id="ssDashText">DASH</span>
+            </button>
+            <button id="ssReportBtn" disabled class="sci-btn w-14 h-14 sm:w-16 sm:h-16 rounded-full font-sci font-black text-[10px] border-2 bg-slate-800/80 border-slate-600 text-slate-500 cursor-not-allowed flex flex-col items-center justify-center shadow-lg">
+              <span>📢</span><span>REPORT</span>
+            </button>
+            <button id="ssUseBtn" disabled class="sci-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full font-sci font-black text-xs border-2 bg-slate-800/80 border-slate-600 text-slate-500 cursor-not-allowed flex flex-col items-center justify-center shadow-lg">
+              <span class="text-base leading-none">⚙</span><span id="ssUseText">USE</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SCREEN 2: 3D MINECRAFT PARKOUR GAME ================= -->
+    <section id="mcScreen" class="hidden w-full h-full flex flex-col p-1.5 sm:p-2.5 gap-1.5">
+      <header class="hud-glass rounded-2xl px-3 py-1.5 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+        <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <span id="mcModeBadge" class="px-2.5 py-0.5 rounded-md font-sci text-[10px] font-bold bg-emerald-500/20 border border-emerald-400 text-emerald-300">OKAY</span>
+          <span class="text-xs font-sci text-slate-200">CP: <span id="mcCheckpointText" class="text-amber-400 font-bold">1/4</span></span>
+          <span class="text-xs font-sci text-slate-200">☠ <span id="mcDeathText" class="text-red-400 font-bold">0</span></span>
+          <span class="text-xs font-sci text-cyan-300">⏱ <span id="mcTimerText">0.0s</span></span>
+          <span id="mcBhopBadge" class="hidden px-2 py-0.5 rounded-md font-sci text-[10px] font-black bg-cyan-500/25 border border-cyan-300 text-cyan-200">B-HOP x1</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="mcSwitchModeBtn" class="sci-btn px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-400/50 text-[10px] font-sci font-bold text-amber-200 cursor-pointer">SWITCH MODE</button>
+          <button id="mcRestartBtn" class="sci-btn px-2.5 py-1 rounded-lg bg-slate-900 border border-emerald-400/50 text-[10px] font-sci font-bold text-emerald-200 cursor-pointer">RESTART</button>
+        </div>
+      </header>
+
+      <div id="mcCanvasWrap" class="relative flex-1 min-h-0 hud-glass rounded-2xl overflow-hidden border-emerald-400/35">
+        <div id="mcThreeContainer" class="absolute inset-0 w-full h-full"></div>
+        <div class="crosshair"></div>
+
+        <!-- Subtle Click-to-Look Hint (Desktop) -->
+        <div id="mcLookHint" class="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/75 border border-emerald-400/40 font-sci text-[10px] text-emerald-200 tracking-wider">
+          CLICK VIEW TO LOCK MOUSE &bull; OR DRAG TO LOOK
+        </div>
+
+        <!-- Mobile / On-Screen 3D Controls -->
+        <div class="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 z-20">
+          <!-- Virtual Joystick -->
+          <div id="mcJoyBase" class="pointer-events-auto relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-slate-950/50 border-2 border-emerald-400/45 flex items-center justify-center touch-none">
+            <div id="mcJoyKnob" class="w-10 h-10 rounded-full bg-emerald-400/80 border-2 border-white shadow-[0_0_12px_#10b981] pointer-events-none"></div>
+          </div>
+          <!-- Sprint, Crouch, Jump -->
+          <div class="pointer-events-auto flex gap-2 items-end">
+            <button id="mcCrouchBtn" class="mc-btn w-12 h-12 sm:w-14 sm:h-14 rounded-full text-slate-200 font-sci font-bold text-[10px] flex flex-col items-center justify-center cursor-pointer">
+              <span>⬇</span><span>C</span>
+            </button>
+            <button id="mcSprintBtn" class="mc-btn w-14 h-14 sm:w-16 sm:h-16 rounded-full text-amber-300 font-sci font-bold text-[10px] flex flex-col items-center justify-center cursor-pointer">
+              <span>⚡</span><span>RUN</span>
+            </button>
+            <button id="mcJumpBtn" class="mc-btn w-20 h-20 rounded-full text-white font-sci font-black text-xs flex flex-col items-center justify-center cursor-pointer">
+              <span class="text-xl leading-none">▲</span><span>JUMP</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================= SPACE SUS TASK / CCTV MODAL ================= -->
+  <div id="ssTaskModal" class="hidden fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3">
+    <div class="hud-glass rounded-3xl w-full max-w-md p-5 flex flex-col gap-3 border-cyan-400/50">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+        <div>
+          <p id="ssModalSub" class="text-[10px] font-sci text-cyan-400 tracking-widest">ROOM</p>
+          <h2 id="ssModalTitle" class="text-lg font-sci font-black text-white">TASK</h2>
+        </div>
+        <button id="ssCloseModalBtn" class="sci-btn px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-red-500/80 text-white text-xs font-sci font-bold border border-slate-600 cursor-pointer">✕</button>
+      </div>
+      <div id="ssModalBody" class="w-full min-h-[240px] flex flex-col items-center justify-center relative"></div>
+    </div>
+  </div>
+
+  <!-- ================= SPACE SUS UNTIMED MEETING MODAL ================= -->
+  <div id="ssMeetingModal" class="hidden fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-2 sm:p-4">
+    <div class="hud-glass rounded-3xl w-full max-w-3xl max-h-[94vh] flex flex-col p-4 gap-3 border-red-500/60 overflow-hidden">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-2 shrink-0">
+        <div>
+          <p id="ssMeetingBanner" class="font-sci text-[11px] text-red-400 tracking-widest font-bold">EMERGENCY MEETING</p>
+          <h2 class="font-sci text-lg sm:text-xl font-black text-white">WHO IS THE IMPOSTOR?</h2>
+        </div>
+        <div class="px-3 py-1 rounded-lg bg-emerald-950/80 border border-emerald-400/60 font-sci text-xs font-bold text-emerald-300">
+          ∞ UNTIMED
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-3 flex-1 min-h-0 overflow-hidden">
+        <div id="ssVoteGrid" class="md:col-span-3 grid grid-cols-2 gap-2 overflow-y-auto chat-scroll pr-1"></div>
+        <div class="md:col-span-2 flex flex-col bg-slate-950/80 rounded-2xl border border-slate-700 overflow-hidden min-h-[220px]">
+          <div class="px-3 py-1.5 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
+            <span class="font-sci text-[10px] tracking-widest text-cyan-300">CREW COMMS</span>
+            <span class="text-[9px] font-sci text-emerald-400">ALLIES BACK YOU</span>
+          </div>
+          <div id="ssChatLog" class="flex-1 p-2.5 overflow-y-auto chat-scroll flex flex-col gap-2 text-xs"></div>
+          <div class="px-2 pt-1.5 pb-1 bg-slate-900/90 border-t border-slate-800 flex gap-1.5 overflow-x-auto chat-scroll shrink-0">
+            <button data-msg="team up and vote together" class="ss-quick-chip sci-btn shrink-0 px-2.5 py-1 rounded-full bg-emerald-900/70 border border-emerald-500/50 text-[10px] text-emerald-200 cursor-pointer">Team vote</button>
+            <button data-msg="trust me I was doing tasks" class="ss-quick-chip sci-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-200 cursor-pointer">Defend</button>
+            <button data-msg="skip for now, no proof" class="ss-quick-chip sci-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-600 text-[10px] text-slate-200 cursor-pointer">Skip</button>
+          </div>
+          <div class="p-2 bg-slate-900 border-t border-slate-700 flex items-center gap-1.5 shrink-0">
+            <input id="ssChatInput" type="text" maxlength="120" placeholder="Accuse, ally, or defend..." class="flex-1 min-w-0 bg-slate-950 text-white text-xs rounded-xl px-3 py-2 border border-slate-600 focus:border-cyan-400 outline-none" />
+            <button id="ssSendChatBtn" class="sci-btn px-3 py-2 rounded-xl bg-cyan-500 text-slate-950 font-sci font-black text-[10px] cursor-pointer">SEND</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 shrink-0">
+        <div class="flex items-center gap-2">
+          <button id="ssSkipVoteBtn" class="sci-btn px-4 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-sci font-bold text-xs tracking-wider cursor-pointer">SKIP VOTE</button>
+          <button id="ssStartVoteBtn" class="sci-btn px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-sci font-black text-xs tracking-wider cursor-pointer">START VOTE</button>
+        </div>
+        <p id="ssVoteStatusText" class="text-xs text-slate-300 font-sci">Discuss freely (no timer), then click START VOTE.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= EJECTION OVERLAY ================= -->
+  <div id="ssEjectModal" class="hidden fixed inset-0 z-[92] flex flex-col items-center justify-center bg-black/95 p-6 text-center">
+    <h2 id="ssEjectText" class="font-sci text-xl sm:text-3xl font-black text-white tracking-wider"></h2>
+    <p id="ssEjectSub" class="font-sci text-xs sm:text-sm text-red-400 tracking-widest mt-2"></p>
+  </div>
+
+  <!-- ================= SHARED VICTORY / DEFEAT MODAL ================= -->
+  <div id="endModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-4">
+    <canvas id="confettiCanvas" class="pointer-events-none fixed inset-0 w-full h-full"></canvas>
+    <div class="hud-glass relative z-10 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center flex flex-col items-center gap-4 border-emerald-400/60">
+      <div id="endIcon" class="text-5xl">🏆</div>
+      <div>
+        <p id="endSub" class="font-sci text-xs tracking-widest text-emerald-400">PROTOCOL COMPLETE</p>
+        <h1 id="endTitle" class="font-sci text-2xl sm:text-3xl font-black text-white mt-1">VICTORY</h1>
+      </div>
+      <p id="endDesc" class="text-xs sm:text-sm text-slate-300"></p>
+      <div id="endStats" class="hidden text-xs text-cyan-200 bg-slate-900/80 px-4 py-2 rounded-xl border border-slate-700 w-full font-sci"></div>
+      <div id="vipBox" class="hidden w-full bg-slate-950/90 border-2 border-dashed border-emerald-400/80 rounded-2xl py-3.5 px-3">
+        <p class="text-[10px] font-sci text-slate-400 tracking-widest mb-1">VIP SECRET CODE</p>
+        <p id="vipCodeText" class="font-sci text-2xl sm:text-3xl font-black tracking-widest text-emerald-400 select-all">VIP-0000-00</p>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2.5 w-full">
+        <button id="copyVipBtn" class="hidden sci-btn flex-1 py-3 rounded-xl bg-emerald-500 text-slate-950 font-sci font-black text-xs sm:text-sm tracking-wider cursor-pointer">COPY CODE</button>
+        <button id="endReplayBtn" class="sci-btn flex-1 py-3 rounded-xl bg-cyan-500 text-slate-950 font-sci font-black text-xs sm:text-sm tracking-wider cursor-pointer">PLAY AGAIN</button>
+        <button id="endHubBtn" class="sci-btn flex-1 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white font-sci font-bold text-xs sm:text-sm tracking-wider cursor-pointer">ARCADE HUB</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * SHARED INFRASTRUCTURE: Error Boundary, Audio, Toast, VIP Code, Confetti
+     *************************************************************************/
+    window.addEventListener('error', (e) => {
+      const b = document.getElementById('errorBanner');
+      if (b) {
+        b.textContent = `RUNTIME ERROR: ${e.message} (Line ${e.lineno || 0})`;
+        b.classList.remove('hidden');
+      }
+    });
+
+    const SFX = {
+      ctx: null, muted: false,
+      init() {
+        try {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        } catch (e) {}
+      },
+      tone(freq, type = 'sine', dur = 0.12, vol = 0.1, delay = 0) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = type; o.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+          g.gain.setValueAtTime(vol, this.ctx.currentTime + delay);
+          g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + dur);
+          o.connect(g); g.connect(this.ctx.destination);
+          o.start(this.ctx.currentTime + delay); o.stop(this.ctx.currentTime + delay + dur);
+        } catch (e) {}
+      },
+      step() { this.tone(110 + Math.random() * 35, 'sine', 0.04, 0.025); },
+      snap() { this.tone(720, 'square', 0.06, 0.07); this.tone(1040, 'triangle', 0.09, 0.09, 0.04); },
+      jump() { this.tone(240, 'square', 0.08, 0.06); this.tone(420, 'triangle', 0.09, 0.06, 0.03); },
+      bhop() { this.tone(520, 'triangle', 0.08, 0.09); this.tone(780, 'triangle', 0.1, 0.09, 0.04); },
+      bounce() { this.tone(200, 'sine', 0.14, 0.12); this.tone(540, 'triangle', 0.16, 0.1, 0.04); },
+      checkpoint() { this.tone(523, 'triangle', 0.12, 0.1); this.tone(784, 'triangle', 0.2, 0.12, 0.08); },
+      lava() { this.tone(150, 'sawtooth', 0.22, 0.12); this.tone(90, 'sawtooth', 0.28, 0.12, 0.08); },
+      taskDone() { this.tone(523, 'triangle', 0.14, 0.1); this.tone(659, 'triangle', 0.14, 0.1, 0.09); this.tone(784, 'triangle', 0.22, 0.12, 0.18); },
+      error() { this.tone(180, 'sawtooth', 0.16, 0.11); this.tone(120, 'sawtooth', 0.2, 0.11, 0.1); },
+      kill() { this.tone(240, 'sawtooth', 0.18, 0.16); this.tone(90, 'sawtooth', 0.35, 0.18, 0.08); },
+      meeting() { [520, 440, 520, 380].forEach((f, i) => this.tone(f, 'sawtooth', 0.18, 0.12, i * 0.16)); },
+      eject() { this.tone(360, 'sine', 0.6, 0.12); this.tone(180, 'triangle', 0.8, 0.12, 0.25); },
+      dash() { this.tone(480, 'sine', 0.08, 0.09); this.tone(240, 'sine', 0.14, 0.09, 0.04); },
+      victory() { [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 'triangle', 0.35, 0.12, i * 0.1)); }
+    };
+
+    function showToast(msg, ms = 2200) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.classList.remove('hidden');
+      clearTimeout(showToast.t);
+      showToast.t = setTimeout(() => el.classList.add('hidden'), ms);
+    }
+
+    function generateVIPCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const seg = n => Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+      return `VIP-${seg(4)}-${seg(2)}`;
+    }
+
+    let confettiActive = false;
+    function launchConfetti() {
+      confettiActive = true;
+      const c = document.getElementById('confettiCanvas'), g = c.getContext('2d');
+      c.width = window.innerWidth; c.height = window.innerHeight;
+      const ps = Array.from({ length: 120 }, () => ({
+        x: Math.random() * c.width, y: -Math.random() * c.height * 0.5,
+        vy: 130 + Math.random() * 190, vx: (Math.random() - 0.5) * 80,
+        size: 6 + Math.random() * 6,
+        col: ['#22d3ee', '#10b981', '#f59e0b', '#ec4899', '#a855f7'][Math.floor(Math.random() * 5)]
+      }));
+      function step() {
+        if (!confettiActive || document.getElementById('endModal').classList.contains('hidden')) return;
+        g.clearRect(0, 0, c.width, c.height);
+        ps.forEach(p => {
+          p.y += p.vy * 0.016; p.x += p.vx * 0.016;
+          if (p.y > c.height + 10) { p.y = -10; p.x = Math.random() * c.width; }
+          g.fillStyle = p.col; g.fillRect(p.x, p.y, p.size, p.size * 0.6);
+        });
+        requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    let activeArcadeGame = 'hub';
+    let lastReplayFn = null;
+
+    function releasePointerLock() {
+      if (document.pointerLockElement && document.exitPointerLock) {
+        try { document.exitPointerLock(); } catch (e) {}
+      }
+    }
+
+    function showEndModal({ win, title, sub, desc, stats = '', replayFn }) {
+      releasePointerLock();
+      lastReplayFn = replayFn;
+      SS.running = false;
+      MC.running = false;
+      document.getElementById('endIcon').textContent = win ? '🏆' : '🚨';
+      document.getElementById('endSub').textContent = sub;
+      document.getElementById('endTitle').textContent = title;
+      document.getElementById('endDesc').textContent = desc;
+      const statsEl = document.getElementById('endStats');
+      if (stats) { statsEl.textContent = stats; statsEl.classList.remove('hidden'); }
+      else statsEl.classList.add('hidden');
+      document.getElementById('vipBox').classList.toggle('hidden', !win);
+      document.getElementById('copyVipBtn').classList.toggle('hidden', !win);
+      if (win) {
+        SFX.victory();
+        document.getElementById('vipCodeText').textContent = generateVIPCode();
+        launchConfetti();
+      } else {
+        confettiActive = false;
+      }
+      document.getElementById('endModal').classList.remove('hidden');
+    }
+
+    function returnToHub() {
+      releasePointerLock();
+      confettiActive = false;
+      SS.running = false; SS.paused = true;
+      MC.running = false;
+      document.getElementById('endModal').classList.add('hidden');
+      document.getElementById('ssTaskModal').classList.add('hidden');
+      document.getElementById('ssMeetingModal').classList.add('hidden');
+      document.getElementById('ssEjectModal').classList.add('hidden');
+      document.getElementById('spaceSusScreen').classList.add('hidden');
+      document.getElementById('mcScreen').classList.add('hidden');
+      document.getElementById('hubScreen').classList.remove('hidden');
+      document.getElementById('activeTitleBadge').textContent = 'VIP SECURITY TERMINAL';
+      activeArcadeGame = 'hub';
+    }
+
+    document.getElementById('hubBtn').onclick = returnToHub;
+    document.getElementById('endHubBtn').onclick = returnToHub;
+    document.getElementById('endReplayBtn').onclick = () => {
+      confettiActive = false;
+      document.getElementById('endModal').classList.add('hidden');
+      if (lastReplayFn) lastReplayFn();
+    };
+    document.getElementById('copyVipBtn').onclick = () => {
+      const ta = document.createElement('textarea');
+      ta.value = document.getElementById('vipCodeText').textContent.trim();
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); showToast('VIP CODE COPIED!', 1800); SFX.snap(); } catch (e) {}
+      document.body.removeChild(ta);
+    };
+    document.getElementById('globalMuteBtn').onclick = () => {
+      SFX.muted = !SFX.muted;
+      document.getElementById('globalMuteIcon').textContent = SFX.muted ? '🔇' : '🔊';
+      document.getElementById('globalMuteText').textContent = SFX.muted ? 'SOUND OFF' : 'SOUND ON';
+    };
+
+    /*************************************************************************
+     * GAME 1: SPACE SUS: IMPOSTOR PROTOCOL
+     *************************************************************************/
+    const SS_WORLD_W = 1900, SS_WORLD_H = 1220;
+    const ssRooms = [
+      { id: 'cafeteria',  label: 'CAFETERIA',    x: 720,  y: 420, w: 460, h: 360, color: '#1e293b' },
+      { id: 'medbay',     label: 'MEDBAY',       x: 240,  y: 120, w: 340, h: 280, color: '#122c38' },
+      { id: 'reactor',    label: 'REACTOR',      x: 80,   y: 520, w: 300, h: 320, color: '#271a38' },
+      { id: 'electrical', label: 'ELECTRICAL',   x: 240,  y: 880, w: 340, h: 260, color: '#2b2416' },
+      { id: 'security',   label: 'SECURITY',     x: 420,  y: 480, w: 230, h: 260, color: '#1b263b' },
+      { id: 'o2',         label: 'O2',           x: 740,  y: 880, w: 420, h: 260, color: '#142d26' },
+      { id: 'weapons',    label: 'WEAPONS',      x: 1280, y: 740, w: 320, h: 270, color: '#2d1c1e' },
+      { id: 'navigation', label: 'NAVIGATION',   x: 1480, y: 360, w: 340, h: 310, color: '#1a2342' },
+      { id: 'c_med_caf',  label: 'UPPER HALL',   x: 540,  y: 220, w: 300, h: 230, color: '#141d2e' },
+      { id: 'c_sec_caf',  label: 'WEST HALL',    x: 620,  y: 540, w: 140, h: 120, color: '#141d2e' },
+      { id: 'c_rea_sec',  label: 'REACTOR HALL', x: 340,  y: 560, w: 120, h: 130, color: '#141d2e' },
+      { id: 'c_sec_ele',  label: 'ELEC HALL',    x: 440,  y: 710, w: 110, h: 210, color: '#141d2e' },
+      { id: 'c_ele_o2',   label: 'LOWER HALL',   x: 540,  y: 940, w: 240, h: 130, color: '#141d2e' },
+      { id: 'c_caf_o2',   label: 'SOUTH HALL',   x: 890,  y: 750, w: 130, h: 170, color: '#141d2e' },
+      { id: 'c_caf_nav',  label: 'EAST HALL',    x: 1150, y: 490, w: 370, h: 120, color: '#141d2e' },
+      { id: 'c_o2_wpn',   label: 'WEAPONS HALL', x: 1120, y: 880, w: 200, h: 120, color: '#141d2e' },
+      { id: 'c_wpn_nav',  label: 'NAV CORRIDOR', x: 1380, y: 570, w: 130, h: 210, color: '#141d2e' }
+    ];
+    const ssAutoDoors = [
+      { x: 690, y: 490, w: 20, h: 120 }, { x: 710, y: 540, w: 20, h: 120 },
+      { x: 890, y: 770, w: 130, h: 20 }, { x: 1170, y: 490, w: 20, h: 120 }, { x: 1460, y: 490, w: 20, h: 120 }
+    ];
+    const ssVents = [
+      { id: 'v_elec', room: 'ELECTRICAL', x: 310, y: 1080, target: 'v_sec' },
+      { id: 'v_sec',  room: 'SECURITY',   x: 490, y: 690,  target: 'v_med' },
+      { id: 'v_med',  room: 'MEDBAY',     x: 310, y: 185,  target: 'v_elec' }
+    ];
+    const ssObstacles = [{ x: 950, y: 600, r: 52 }];
+    const ssStations = [
+      { id: 'wiring',    type: 'task', label: 'FIX WIRING',     room: 'ELECTRICAL', x: 470,  y: 1060, color: '#f59e0b', done: false },
+      { id: 'bioscan',   type: 'task', label: 'BIO-SCAN LOCK',  room: 'MEDBAY',     x: 450,  y: 230,  color: '#22d3ee', done: false },
+      { id: 'reactor',   type: 'task', label: 'REACTOR CIPHER', room: 'REACTOR',    x: 170,  y: 680,  color: '#a855f7', done: false },
+      { id: 'shields',   type: 'task', label: 'SHIELD NODES',   room: 'WEAPONS',    x: 1470, y: 880,  color: '#f43f5e', done: false },
+      { id: 'fuel',      type: 'task', label: 'FUEL POUR',      room: 'O2',         x: 840,  y: 1050, color: '#fb923c', done: false },
+      { id: 'o2cal',     type: 'task', label: 'O2 CALIBRATE',   room: 'NAVIGATION', x: 1700, y: 500,  color: '#10b981', done: false },
+      { id: 'cctv',      type: 'cctv', label: 'SECURITY CCTV',  room: 'SECURITY',   x: 520,  y: 530,  color: '#67e8f9', done: false },
+      { id: 'emergency', type: 'btn',  label: 'EMERGENCY',      room: 'CAFETERIA',  x: 950,  y: 600,  color: '#ef4444', done: false },
+      { id: 'lights',    type: 'sab',  label: 'FIX LIGHTS',     room: 'ELECTRICAL', x: 300,  y: 940,  color: '#fde047', done: false }
+    ];
+    const SS_CREW_DEFS = [
+      { name: 'You', color: '#22d3ee', dark: '#0891b2' }, { name: 'Red', color: '#ef4444', dark: '#991b1b' },
+      { name: 'Blue', color: '#3b82f6', dark: '#1e3a8a' }, { name: 'Green', color: '#22c55e', dark: '#14532d' },
+      { name: 'Pink', color: '#ec4899', dark: '#831843' }, { name: 'Orange', color: '#f97316', dark: '#9a3412' },
+      { name: 'Yellow', color: '#eab308', dark: '#854d0e' }, { name: 'Purple', color: '#a855f7', dark: '#581c87' },
+      { name: 'White', color: '#e2e8f0', dark: '#64748b' }, { name: 'Lime', color: '#84cc16', dark: '#3f6212' }
+    ];
+
+    const SS = {
+      running: false, paused: false, roleMode: 'crew', lightsOff: false,
+      sabCooldown: 24, meetingCooldown: 8, emergenciesLeft: 2,
+      dashCooldown: 0, dashActive: 0, stepTimer: 0, showMiniMap: true,
+      actors: [], bodies: [], crimes: [], lastReportedCrime: null,
+      playerDefended: false, memories: [],
+      keys: { up: false, down: false, left: false, right: false },
+      joy: { active: false, dx: 0, dy: 0 }, tapTarget: null,
+      nearbyStation: null, nearbyBody: null, nearbyCrime: null, nearbyTarget: null, nearbyVent: null,
+      activeTaskRAF: null, camX: 950, camY: 600, viewScale: 0.9,
+      playerVote: null, meetingSuspicion: {}, playerAccusedCount: 0
+    };
+
+    const ssCanvas = document.getElementById('ssCanvas'), ssCtx = ssCanvas.getContext('2d');
+    const ssWrap = document.getElementById('ssCanvasWrap');
+    const ssMiniCanvas = document.getElementById('ssMiniMapCanvas'), ssMctx = ssMiniCanvas.getContext('2d');
+
+    function ssResize() {
+      const r = ssWrap.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      ssCanvas.width = Math.max(1, Math.floor(r.width * dpr));
+      ssCanvas.height = Math.max(1, Math.floor(r.height * dpr));
+      ssCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      SS.viewScale = r.width < 640 ? 0.72 : 0.92;
+      const mr = ssMiniCanvas.getBoundingClientRect();
+      if (mr.width && mr.height) {
+        ssMiniCanvas.width = Math.max(1, Math.floor(mr.width * dpr));
+        ssMiniCanvas.height = Math.max(1, Math.floor(mr.height * dpr));
+        ssMctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
+
+    function ssIsWalkable(x, y, rad = 16) {
+      for (const o of ssObstacles) if (Math.hypot(x - o.x, y - o.y) < o.r + rad - 2) return false;
+      return ssRooms.some(z => x >= z.x + 12 && x <= z.x + z.w - 12 && y >= z.y + 12 && y <= z.y + z.h - 12);
+    }
+    function ssRoomAt(x, y) {
+      const z = ssRooms.find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+      return z ? z.label : 'CORRIDOR';
+    }
+    function ssPick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    function ssComputeTaskStats() {
+      const crew = SS.actors.filter(a => !a.isImpostor);
+      const total = Math.max(1, crew.reduce((sum, a) => sum + a.tasksTotal, 0));
+      const playerTasks = ssStations.filter(s => s.type === 'task');
+      const playerDone = playerTasks.filter(s => s.done).length;
+      const botDone = crew.filter(a => !a.isPlayer).reduce((sum, a) => sum + (a.tasksTotal - a.tasksLeft), 0);
+      const done = Math.min(total, playerDone + botDone);
+      const allComplete = playerDone >= playerTasks.length && crew.filter(a => !a.isPlayer).every(a => a.tasksLeft <= 0);
+      const pct = allComplete ? 100 : Math.min(99, Math.round((done / total) * 100));
+      return { done, total, pct, allComplete };
+    }
+
+    function ssUpdateHUD() {
+      const { done, total, pct } = ssComputeTaskStats();
+      document.getElementById('ssTaskPctText').textContent = `${done} / ${total} (${pct}%)`;
+      document.getElementById('ssTaskProgressBar').style.width = pct + '%';
+      const allies = SS.actors.filter(a => a.alive && !a.isPlayer && a.allied).length;
+      document.getElementById('ssAllyBadge').textContent = `${allies} ALLIES`;
+      const alive = SS.actors.filter(a => a.alive).length;
+      document.getElementById('ssAliveBadge').textContent = `${alive} ALIVE`;
+      document.getElementById('ssLightsBadge').classList.toggle('hidden', !SS.lightsOff);
+      const p = SS.actors[0];
+      document.getElementById('ssSabLightsBtn').classList.toggle('hidden', !(p && p.isImpostor));
+    }
+
+    function startSpaceSus() {
+      SFX.init();
+      releasePointerLock();
+      activeArcadeGame = 'spacesus';
+      MC.running = false;
+      document.getElementById('hubScreen').classList.add('hidden');
+      document.getElementById('mcScreen').classList.add('hidden');
+      document.getElementById('spaceSusScreen').classList.remove('hidden');
+      document.getElementById('activeTitleBadge').textContent = 'SPACE SUS // IMPOSTOR PROTOCOL';
+
+      SS.running = true; SS.paused = false; SS.lightsOff = false;
+      SS.sabCooldown = 24; SS.meetingCooldown = 8; SS.emergenciesLeft = 2;
+      SS.dashCooldown = 0; SS.dashActive = 0;
+      SS.bodies = []; SS.crimes = []; SS.lastReportedCrime = null;
+      SS.playerDefended = false; SS.memories = []; SS.tapTarget = null;
+      ssStations.forEach(s => { if (s.type === 'task') s.done = false; });
+
+      const impIndices = new Set();
+      if (SS.roleMode === 'random' && Math.random() < 0.38) {
+        impIndices.add(0);
+      }
+      while (impIndices.size < 2) impIndices.add(1 + Math.floor(Math.random() * 9));
+
+      const playerTasksCount = ssStations.filter(s => s.type === 'task').length;
+      SS.actors = SS_CREW_DEFS.map((d, i) => {
+        const ang = (i / 10) * Math.PI * 2;
+        const isImp = impIndices.has(i);
+        const total = isImp ? 0 : (i === 0 ? playerTasksCount : 2);
+        return {
+          id: i, name: d.name, color: d.color, dark: d.dark,
+          isPlayer: i === 0, isImpostor: isImp, alive: true,
+          x: 950 + Math.cos(ang) * 110, y: 600 + Math.sin(ang) * 95,
+          facing: 1, walk: 0, killCd: 15 + Math.random() * 6,
+          taskTarget: null, waitTimer: Math.random() * 2,
+          tasksTotal: total, tasksLeft: total, allied: false, trust: 0
+        };
+      });
+
+      const p = SS.actors[0];
+      const partner = SS.actors.find(a => a.isImpostor && !a.isPlayer);
+      const badge = document.getElementById('ssRoleBadge');
+      badge.textContent = p.isImpostor ? 'IMPOSTOR' : 'CREWMATE';
+      badge.className = p.isImpostor
+        ? 'px-2 py-0.5 rounded-md font-sci text-[10px] font-bold bg-red-500/25 border border-red-400 text-red-300'
+        : 'px-2 py-0.5 rounded-md font-sci text-[10px] font-bold bg-cyan-500/20 border border-cyan-400/50 text-cyan-300';
+
+      document.getElementById('ssLiveChatLog').innerHTML = '';
+      ssAddLiveChat('RADIO', 'Use CHAT (C) near crewmates to team up and form alliances!', '#10b981');
+      ssUpdateHUD();
+      requestAnimationFrame(() => ssResize());
+      showToast(
+        p.isImpostor
+          ? `YOU ROLLED IMPOSTOR! Partner: ${partner ? partner.name : 'Unknown'}. Sabotage, vent & KILL.`
+          : '2 IMPOSTORS HIDDEN. Team up & finish all 6 tasks!',
+        3400
+      );
+    }
+
+    function roundRect(c, x, y, w, h, r, fill, stroke) {
+      c.beginPath(); c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+      if (fill) c.fill(); if (stroke) c.stroke();
+    }
+
+    function ssDrawBean(x, y, color, dark, facing, walk, name, isImpHighlight = false, dead = false, allied = false) {
+      ssCtx.save(); ssCtx.translate(x, y);
+      if (dead) {
+        ssCtx.fillStyle = 'rgba(0,0,0,0.45)'; ssCtx.beginPath(); ssCtx.ellipse(0, 12, 18, 7, 0, 0, Math.PI * 2); ssCtx.fill();
+        ssCtx.fillStyle = color; ssCtx.strokeStyle = '#050814'; ssCtx.lineWidth = 3;
+        roundRect(ssCtx, -14, -4, 28, 18, 8, true, true);
+        ssCtx.fillStyle = '#e2e8f0'; ssCtx.fillRect(-3, -14, 6, 12);
+        ssCtx.restore(); return;
+      }
+      if (allied) {
+        ssCtx.strokeStyle = '#10b981'; ssCtx.lineWidth = 2.2;
+        ssCtx.beginPath(); ssCtx.arc(0, 2, 22, 0, Math.PI * 2); ssCtx.stroke();
+      }
+      const bob = Math.abs(Math.sin(walk)) * 3;
+      ssCtx.translate(0, -bob); ssCtx.scale(facing, 1);
+      ssCtx.fillStyle = 'rgba(0,0,0,0.42)'; ssCtx.beginPath(); ssCtx.ellipse(0, 18 + bob, 15, 6, 0, 0, Math.PI * 2); ssCtx.fill();
+      ssCtx.fillStyle = dark; ssCtx.strokeStyle = '#050814'; ssCtx.lineWidth = 2.8;
+      roundRect(ssCtx, -17, -6, 9, 18, 4, true, true);
+      const sw = Math.sin(walk) * 4.5;
+      ssCtx.fillStyle = color;
+      roundRect(ssCtx, -10 + sw, 8, 8, 11, 3, true, true);
+      roundRect(ssCtx, 2 - sw, 8, 8, 11, 3, true, true);
+      roundRect(ssCtx, -11, -15, 22, 27, 11, true, true);
+      ssCtx.fillStyle = '#bae6fd'; roundRect(ssCtx, 0, -10, 14, 9, 4.5, true, true);
+      ssCtx.restore();
+
+      ssCtx.save(); ssCtx.font = 'bold 11px Inter, sans-serif'; ssCtx.textAlign = 'center';
+      ssCtx.fillStyle = isImpHighlight ? '#f87171' : (allied ? '#6ee7b7' : '#f8fafc');
+      ssCtx.strokeStyle = 'rgba(0,0,0,0.85)'; ssCtx.lineWidth = 3;
+      const label = allied ? `★ ${name}` : name;
+      ssCtx.strokeText(label, x, y - 26); ssCtx.fillText(label, x, y - 26);
+      ssCtx.restore();
+    }
+
+    function ssRender() {
+      const r = ssWrap.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      ssCtx.clearRect(0, 0, r.width, r.height);
+      const p = SS.actors[0]; if (!p) return;
+      SS.camX += (p.x - SS.camX) * 0.12; SS.camY += (p.y - SS.camY) * 0.12;
+      ssCtx.save();
+      ssCtx.translate(r.width / 2, r.height / 2); ssCtx.scale(SS.viewScale, SS.viewScale); ssCtx.translate(-SS.camX, -SS.camY);
+
+      ssRooms.forEach(z => {
+        ssCtx.fillStyle = '#0a1020'; ssCtx.strokeStyle = '#253554'; ssCtx.lineWidth = 8;
+        roundRect(ssCtx, z.x - 5, z.y - 5, z.w + 10, z.h + 10, 18, true, true);
+      });
+      ssRooms.forEach(z => {
+        ssCtx.fillStyle = z.color; roundRect(ssCtx, z.x, z.y, z.w, z.h, 14, true, false);
+        if (z.w >= 230 && z.h >= 240) {
+          ssCtx.fillStyle = 'rgba(226,232,240,0.16)'; ssCtx.font = '800 18px Orbitron, sans-serif'; ssCtx.textAlign = 'center';
+          ssCtx.fillText(z.label, z.x + z.w / 2, z.y + 34);
+        }
+      });
+      ssAutoDoors.forEach(d => {
+        const cx = d.x + d.w / 2, cy = d.y + d.h / 2;
+        const near = SS.actors.some(a => a.alive && Math.hypot(a.x - cx, a.y - cy) < 100);
+        ssCtx.fillStyle = near ? 'rgba(16,185,129,0.18)' : 'rgba(34,211,238,0.32)';
+        ssCtx.strokeStyle = near ? '#10b981' : '#22d3ee'; ssCtx.lineWidth = 2;
+        roundRect(ssCtx, d.x, d.y, d.w, d.h, 5, true, true);
+      });
+      ssVents.forEach(v => {
+        ssCtx.fillStyle = '#0f172a'; ssCtx.strokeStyle = '#64748b'; ssCtx.lineWidth = 2.5;
+        roundRect(ssCtx, v.x - 20, v.y - 13, 40, 26, 5, true, true);
+      });
+      ssObstacles.forEach(o => {
+        ssCtx.fillStyle = '#334155'; ssCtx.strokeStyle = '#22d3ee'; ssCtx.lineWidth = 3;
+        ssCtx.beginPath(); ssCtx.arc(o.x, o.y, o.r, 0, Math.PI * 2); ssCtx.fill(); ssCtx.stroke();
+        ssCtx.fillStyle = '#ef4444'; ssCtx.beginPath(); ssCtx.arc(o.x, o.y, 16, 0, Math.PI * 2); ssCtx.fill();
+      });
+
+      const t = performance.now() / 1000;
+      ssStations.forEach(s => {
+        if (s.type === 'sab' && !SS.lightsOff) return;
+        const col = (s.type === 'task' && s.done) ? '#166534' : s.color;
+        if (!s.done) {
+          ssCtx.strokeStyle = col; ssCtx.lineWidth = 3; ssCtx.globalAlpha = 0.4 + Math.sin(t * 5) * 0.25;
+          ssCtx.beginPath(); ssCtx.arc(s.x, s.y, 26 + Math.sin(t * 5) * 4, 0, Math.PI * 2); ssCtx.stroke(); ssCtx.globalAlpha = 1;
+        }
+        if (s.type === 'btn') return;
+        ssCtx.fillStyle = col; ssCtx.strokeStyle = '#050814'; ssCtx.lineWidth = 3;
+        roundRect(ssCtx, s.x - 16, s.y - 16, 32, 32, 8, true, true);
+        ssCtx.fillStyle = '#050814'; ssCtx.font = 'bold 13px Orbitron'; ssCtx.textAlign = 'center'; ssCtx.textBaseline = 'middle';
+        ssCtx.fillText(s.done ? '✓' : (s.type === 'cctv' ? '👁' : (s.type === 'sab' ? '⚡' : '!')), s.x, s.y + 1);
+      });
+
+      SS.bodies.forEach(b => ssDrawBean(b.x, b.y, b.color, b.dark, 1, 0, '', false, true, false));
+      SS.crimes.forEach(c => {
+        ssCtx.save(); ssCtx.translate(c.x, c.y);
+        ssCtx.fillStyle = '#0f172a'; ssCtx.strokeStyle = c.color || '#f59e0b'; ssCtx.lineWidth = 2.5;
+        ssCtx.beginPath(); ssCtx.arc(0, 0, 14, 0, Math.PI * 2); ssCtx.fill(); ssCtx.stroke();
+        ssCtx.font = '14px sans-serif'; ssCtx.textAlign = 'center'; ssCtx.textBaseline = 'middle'; ssCtx.fillText(c.icon || '⚠️', 0, 1);
+        ssCtx.restore();
+      });
+
+      SS.actors.filter(a => a.alive).sort((a, b) => a.y - b.y).forEach(a => {
+        const highlight = p.isImpostor && a.isImpostor && !a.isPlayer;
+        ssDrawBean(a.x, a.y, a.color, a.dark, a.facing, a.walk, a.name, highlight, false, a.allied);
+      });
+      ssCtx.restore();
+
+      if (SS.lightsOff && !p.isImpostor) {
+        const g = ssCtx.createRadialGradient(r.width / 2, r.height / 2, 65, r.width / 2, r.height / 2, 195);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.92)');
+        ssCtx.fillStyle = g; ssCtx.fillRect(0, 0, r.width, r.height);
+      }
+      if (SS.showMiniMap) {
+        const mr = ssMiniCanvas.getBoundingClientRect();
+        if (mr.width && mr.height) {
+          ssMctx.clearRect(0, 0, mr.width, mr.height);
+          const sx = mr.width / SS_WORLD_W, sy = mr.height / SS_WORLD_H;
+          ssMctx.fillStyle = 'rgba(10,16,32,0.9)'; ssMctx.fillRect(0, 0, mr.width, mr.height);
+          ssMctx.fillStyle = '#334155'; ssRooms.forEach(z => ssMctx.fillRect(z.x * sx, z.y * sy, z.w * sx, z.h * sy));
+          ssMctx.fillStyle = '#22d3ee'; ssMctx.beginPath(); ssMctx.arc(p.x * sx, p.y * sy, 3.5, 0, Math.PI * 2); ssMctx.fill();
+        }
+      }
+    }
+
+    function ssAddCrime(type, x, y, room, label, icon, color) {
+      if (SS.crimes.some(c => c.type === type && Math.hypot(c.x - x, c.y - y) < 60)) return;
+      SS.crimes.push({ type, x, y, room, label, icon, color });
+      if (SS.crimes.length > 6) SS.crimes.shift();
+    }
+
+    function ssUpdatePlayer(dt) {
+      const p = SS.actors[0]; if (!p || !p.alive) return;
+      let dx = 0, dy = 0;
+      if (SS.keys.left) dx -= 1; if (SS.keys.right) dx += 1;
+      if (SS.keys.up) dy -= 1; if (SS.keys.down) dy += 1;
+      if (SS.joy.active) { dx = SS.joy.dx; dy = SS.joy.dy; SS.tapTarget = null; }
+      else if (dx || dy) { const l = Math.hypot(dx, dy); dx /= l; dy /= l; SS.tapTarget = null; }
+      else if (SS.tapTarget) {
+        const tx = SS.tapTarget.x - p.x, ty = SS.tapTarget.y - p.y, d = Math.hypot(tx, ty);
+        if (d > 8) { dx = tx / d; dy = ty / d; } else SS.tapTarget = null;
+      }
+      const spd = SS.dashActive > 0 ? 440 : 250;
+      if (ssIsWalkable(p.x + dx * spd * dt, p.y)) p.x += dx * spd * dt;
+      if (ssIsWalkable(p.x, p.y + dy * spd * dt)) p.y += dy * spd * dt;
+      if (dx || dy) {
+        if (Math.abs(dx) > 0.1) p.facing = dx > 0 ? 1 : -1;
+        p.walk += dt * 14; SS.stepTimer -= dt;
+        if (SS.stepTimer <= 0) { SFX.step(); SS.stepTimer = 0.28; }
+      } else p.walk = 0;
+
+      document.getElementById('ssRoomLabel').textContent = ssRoomAt(p.x, p.y);
+      const nearCrew = SS.actors.filter(a => a.alive && !a.isPlayer && Math.hypot(a.x - p.x, a.y - p.y) < 280).map(a => a.name);
+      document.getElementById('ssNearbyCrewLabel').textContent = `Nearby: ${nearCrew.length ? nearCrew.join(', ') : 'nobody (radio active)'}`;
+
+      SS.nearbyBody = SS.bodies.find(b => Math.hypot(b.x - p.x, b.y - p.y) < 95) || null;
+      SS.nearbyCrime = SS.crimes.find(c => Math.hypot(c.x - p.x, c.y - p.y) < 88) || null;
+      SS.nearbyStation = ssStations.find(s => {
+        if (s.type === 'task' && s.done) return false;
+        if (s.type === 'sab' && !SS.lightsOff) return false;
+        if (s.type === 'btn' && (SS.emergenciesLeft <= 0 || SS.meetingCooldown > 0)) return false;
+        return Math.hypot(s.x - p.x, s.y - p.y) < (s.type === 'btn' ? 88 : 74);
+      }) || null;
+      SS.nearbyVent = p.isImpostor ? ssVents.find(v => Math.hypot(v.x - p.x, v.y - p.y) < 62) : null;
+      SS.nearbyTarget = (p.isImpostor && p.killCd <= 0) ? SS.actors.find(a => a.alive && !a.isImpostor && Math.hypot(a.x - p.x, a.y - p.y) < 70) : null;
+      if (p.killCd > 0) p.killCd -= dt;
+
+      const canReport = !!(SS.nearbyBody || SS.nearbyCrime);
+      const repBtn = document.getElementById('ssReportBtn');
+      repBtn.disabled = !canReport;
+      repBtn.className = canReport
+        ? 'sci-btn btn-glow w-14 h-14 sm:w-16 sm:h-16 rounded-full font-sci font-black text-[10px] border-2 bg-red-600 border-red-200 text-white shadow-lg flex flex-col items-center justify-center cursor-pointer'
+        : 'sci-btn w-14 h-14 sm:w-16 sm:h-16 rounded-full font-sci font-black text-[10px] border-2 bg-slate-800/80 border-slate-600 text-slate-500 cursor-not-allowed flex flex-col items-center justify-center shadow-lg';
+
+      const useBtn = document.getElementById('ssUseBtn'), useText = document.getElementById('ssUseText');
+      if (SS.nearbyTarget) { useBtn.disabled = false; useText.textContent = 'KILL'; useBtn.className = 'sci-btn btn-glow w-16 h-16 sm:w-20 sm:h-20 rounded-full font-sci font-black text-xs border-2 bg-red-600 border-red-200 text-white flex flex-col items-center justify-center cursor-pointer'; }
+      else if (SS.nearbyVent) { useBtn.disabled = false; useText.textContent = 'VENT'; useBtn.className = 'sci-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full font-sci font-black text-xs border-2 bg-purple-600 border-purple-200 text-white flex flex-col items-center justify-center cursor-pointer'; }
+      else if (SS.nearbyStation) { useBtn.disabled = false; useText.textContent = SS.nearbyStation.type === 'btn' ? 'MEET' : (SS.nearbyStation.type === 'cctv' ? 'CCTV' : 'USE'); useBtn.className = 'sci-btn btn-glow w-16 h-16 sm:w-20 sm:h-20 rounded-full font-sci font-black text-xs border-2 bg-amber-500 border-amber-200 text-slate-950 flex flex-col items-center justify-center cursor-pointer'; }
+      else { useBtn.disabled = true; useText.textContent = 'USE'; useBtn.className = 'sci-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full font-sci font-black text-xs border-2 bg-slate-800/80 border-slate-600 text-slate-500 cursor-not-allowed flex flex-col items-center justify-center shadow-lg'; }
+    }
+
+    function ssUpdateBots(dt) {
+      const p = SS.actors[0];
+      const taskSpots = ssStations.filter(s => s.type === 'task');
+      SS.actors.forEach(bot => {
+        if (bot.isPlayer || !bot.alive) return;
+        if (bot.killCd > 0) bot.killCd -= dt;
+        if (!bot.isImpostor) {
+          const body = SS.bodies.find(b => Math.hypot(b.x - bot.x, b.y - bot.y) < 110);
+          if (body && Math.random() < 0.025) {
+            ssStartMeeting(bot.name, `${bot.name.toUpperCase()} REPORTED ${body.name.toUpperCase()}!`);
+            return;
+          }
+        }
+        if (bot.isImpostor && bot.killCd <= 0) {
+          const victims = SS.actors.filter(v => v.alive && !v.isImpostor && Math.hypot(v.x - bot.x, v.y - bot.y) < 62);
+          if (victims.length > 0) {
+            const victim = victims[0];
+            const witnesses = SS.actors.filter(w => w.alive && w.id !== bot.id && w.id !== victim.id && Math.hypot(w.x - bot.x, w.y - bot.y) < (SS.lightsOff ? 90 : 210));
+            if (witnesses.length === 0) { ssPerformKill(bot, victim); return; }
+          }
+        }
+        if (bot.allied && !bot.isImpostor && p && p.alive) {
+          const dP = Math.hypot(p.x - bot.x, p.y - bot.y);
+          if (dP > 95) {
+            const dx = p.x - bot.x, dy = p.y - bot.y;
+            const nx = bot.x + (dx / dP) * 165 * dt, ny = bot.y + (dy / dP) * 165 * dt;
+            if (ssIsWalkable(nx, bot.y)) bot.x = nx; if (ssIsWalkable(bot.x, ny)) bot.y = ny;
+            bot.facing = dx > 0 ? 1 : -1; bot.walk += dt * 11;
+            return;
+          }
+        }
+        if (!bot.taskTarget || bot.waitTimer > 0) {
+          bot.waitTimer -= dt; bot.walk = 0;
+          if (bot.waitTimer <= 0) {
+            const spot = taskSpots[Math.floor(Math.random() * taskSpots.length)];
+            bot.taskTarget = { x: spot.x + (Math.random() - 0.5) * 80, y: spot.y + (Math.random() - 0.5) * 80 };
+          }
+          return;
+        }
+        const dx = bot.taskTarget.x - bot.x, dy = bot.taskTarget.y - bot.y, dist = Math.hypot(dx, dy);
+        if (dist < 18) {
+          bot.waitTimer = 2.5 + Math.random() * 2.5;
+          if (!bot.isImpostor && bot.tasksLeft > 0) { bot.tasksLeft--; ssUpdateHUD(); }
+          bot.taskTarget = null;
+        } else {
+          const spd = bot.isImpostor ? 130 : 118;
+          const nx = bot.x + (dx / dist) * spd * dt, ny = bot.y + (dy / dist) * spd * dt;
+          if (ssIsWalkable(nx, bot.y)) bot.x = nx; if (ssIsWalkable(bot.x, ny)) bot.y = ny;
+          bot.facing = dx > 0 ? 1 : -1; bot.walk += dt * 10;
+        }
+      });
+    }
+
+    function ssPerformKill(killer, victim) {
+      killer.killCd = 20; victim.alive = false;
+      const room = ssRoomAt(victim.x, victim.y);
+      SS.bodies.push({ name: victim.name, color: victim.color, dark: victim.dark, x: victim.x, y: victim.y, room });
+      ssAddCrime('tool', victim.x + 18, victim.y, room, `Footprints near ${room}!`, '👣', '#ef4444');
+      if (victim.isPlayer) {
+        SFX.kill();
+        const fl = document.getElementById('hitFlash'); fl.classList.remove('hidden', 'flash-red'); void fl.offsetWidth; fl.classList.add('flash-red');
+        setTimeout(() => showEndModal({
+          win: false, title: 'DEFEAT', sub: 'KILLED IN ACTION',
+          desc: `Killed by ${killer.name}! Impostors were: ${SS.actors.filter(a => a.isImpostor).map(a => a.name).join(' & ')}`,
+          replayFn: startSpaceSus
+        }), 500);
+      } else if (killer.isPlayer) { SFX.kill(); showToast(`ELIMINATED ${victim.name.toUpperCase()}!`, 1800); }
+      ssUpdateHUD();
+    }
+
+    function ssCheckWin() {
+      const aliveImps = SS.actors.filter(a => a.alive && a.isImpostor).length;
+      const aliveCrew = SS.actors.filter(a => a.alive && !a.isImpostor).length;
+      const stats = ssComputeTaskStats();
+      const impsStr = SS.actors.filter(a => a.isImpostor).map(a => a.name).join(' & ');
+      if (aliveImps === 0) {
+        showEndModal({ win: true, title: 'VICTORY', sub: 'IMPOSTORS EJECTED', desc: 'Both Impostors ejected!', stats: `Hidden Impostors: ${impsStr}`, replayFn: startSpaceSus });
+      } else if (stats.allComplete) {
+        showEndModal({ win: true, title: 'VICTORY', sub: '100% TASKS COMPLETE', desc: 'All ship tasks completed!', stats: `Hidden Impostors: ${impsStr}`, replayFn: startSpaceSus });
+      } else if (aliveCrew <= aliveImps) {
+        const p = SS.actors[0];
+        showEndModal({
+          win: p && p.isImpostor,
+          title: p && p.isImpostor ? 'IMPOSTOR VICTORY' : 'DEFEAT',
+          sub: p && p.isImpostor ? 'SHIP SABOTAGED' : 'OUTNUMBERED',
+          desc: 'Impostors outnumbered the crew!',
+          stats: `Hidden Impostors: ${impsStr}`,
+          replayFn: startSpaceSus
+        });
+      }
+    }
+
+    function ssParseIntent(rawText) {
+      const text = rawText.toLowerCase();
+      const mentionedActor = SS.actors.find(a => a.name.toLowerCase() !== 'you' && text.includes(a.name.toLowerCase()));
+      const roomMatch = ssRooms.find(r => text.includes(r.label.toLowerCase()));
+      const isAlliance = /\b(team|ally|alliance|watch my back|watch me|stick together|partner|squad)\b/.test(text);
+      const isDefense = /\b(not me|trust me|i was|doing tasks|alibi|innocent|defend)\b/.test(text);
+      const isClear = /\b(clear|safe|with me|vouch|innocent)\b/.test(text);
+      const isQuestion = /\b(who|where|why|proof|what|how)\b|\?/.test(text);
+      const isAccusation = /\b(sus|vent|vented|kill|killed|saw|impostor|vote|faking|sketch)\b/.test(text) || (!!mentionedActor && !isClear);
+      return { mentionedActor, room: roomMatch ? roomMatch.label : null, isAlliance, isDefense, isClear, isQuestion, isAccusation };
+    }
+
+    function ssGenerateBotReply(bot, intent, context = 'meeting') {
+      const target = intent.mentionedActor;
+      const room = intent.room || ssRoomAt(bot.x, bot.y);
+      const recentCrime = SS.lastReportedCrime || SS.crimes[SS.crimes.length - 1];
+      if (intent.isAlliance) {
+        if (!bot.isImpostor) {
+          bot.allied = true; bot.trust = Math.min(100, bot.trust + 35);
+          return ssPick([`Bet, I'm teamed up with you around ${room}.`, `Deal! I've got your back in meetings.`]);
+        }
+        return `Sure, we can stick together for now.`;
+      }
+      if (intent.isDefense) {
+        SS.playerDefended = true;
+        SS.meetingSuspicion['You'] = Math.max(0, (SS.meetingSuspicion['You'] || 0) - 35);
+        return bot.allied ? `I can vouch for you—skipping any vote on You.` : `Fair enough, I'll weigh proof before voting.`;
+      }
+      if (target && intent.isClear) {
+        SS.meetingSuspicion[target.name] = Math.max(0, (SS.meetingSuspicion[target.name] || 0) - 30);
+        return `Good to know—I'll pull suspicion off ${target.name}.`;
+      }
+      if (target && intent.isAccusation) {
+        SS.meetingSuspicion[target.name] = (SS.meetingSuspicion[target.name] || 0) + (bot.allied ? 42 : 28);
+        return bot.allied ? `Locked in with you—checking ${target.name}!` : `Solid read. I'll weigh ${target.name} when we vote.`;
+      }
+      if (intent.isQuestion) {
+        return recentCrime ? `Last evidence: ${recentCrime.label} in ${recentCrime.room}.` : `I'm around ${room} doing tasks. Who did you see?`;
+      }
+      return context === 'live' ? `Copy—staying sharp near ${room}.` : `I'm listening. Hit START VOTE when ready.`;
+    }
+
+    function ssAddLiveChat(sender, text, color = '#e2e8f0') {
+      const log = document.getElementById('ssLiveChatLog');
+      const div = document.createElement('div');
+      div.className = 'bg-slate-900/75 px-2 py-1 rounded-lg border border-slate-800 break-words';
+      div.innerHTML = `<span class="font-sci font-bold text-[10px]" style="color:${color}">${sender}</span> <span class="text-slate-100">${text.replace(/</g, '&lt;')}</span>`;
+      log.appendChild(div); log.scrollTop = log.scrollHeight;
+    }
+
+    function ssSendLiveChat() {
+      const inp = document.getElementById('ssLiveChatInput');
+      const raw = inp.value.trim(); if (!raw) return; inp.value = ''; SFX.snap();
+      const p = SS.actors[0];
+      ssAddLiveChat('You', raw, p.color);
+      const intent = ssParseIntent(raw);
+      const nearby = SS.actors.filter(a => a.alive && !a.isPlayer && Math.hypot(a.x - p.x, a.y - p.y) < 340);
+      const responder = (intent.mentionedActor && intent.mentionedActor.alive && !intent.mentionedActor.isPlayer)
+        ? intent.mentionedActor : (nearby[0] || SS.actors.find(a => a.alive && !a.isPlayer && a.allied));
+      if (!responder) { ssAddLiveChat('RADIO', 'Walk closer to a crewmate to team up.', '#94a3b8'); return; }
+      ssAddLiveChat(responder.name, ssGenerateBotReply(responder, intent, 'live'), responder.color);
+      if (responder.allied && !responder.isImpostor) showToast(`ALLIED WITH ${responder.name.toUpperCase()}!`, 1800);
+      ssUpdateHUD();
+    }
+
+    function ssReportNearby() {
+      if (!SS.running || SS.paused) return;
+      if (SS.nearbyBody) {
+        SS.lastReportedCrime = { type: 'body', room: SS.nearbyBody.room, label: `Body in ${SS.nearbyBody.room}` };
+        ssStartMeeting('You', `REPORTED ${SS.nearbyBody.name.toUpperCase()}'S BODY IN ${SS.nearbyBody.room}!`);
+      } else if (SS.nearbyCrime) {
+        SS.lastReportedCrime = SS.nearbyCrime;
+        ssStartMeeting('You', `CRIME: ${SS.nearbyCrime.label}`);
+      }
+    }
+
+    const ssModal = document.getElementById('ssTaskModal'), ssModalBody = document.getElementById('ssModalBody');
+    function ssCloseModal() { if (SS.activeTaskRAF) cancelAnimationFrame(SS.activeTaskRAF); SS.activeTaskRAF = null; ssModal.classList.add('hidden'); SS.paused = false; }
+    document.getElementById('ssCloseModalBtn').onclick = ssCloseModal;
+
+    function ssTriggerUse() {
+      if (!SS.running || SS.paused) return;
+      const p = SS.actors[0];
+      if (SS.nearbyTarget) { ssPerformKill(p, SS.nearbyTarget); return; }
+      if (SS.nearbyVent) {
+        const dest = ssVents.find(v => v.id === SS.nearbyVent.target);
+        if (dest) {
+          ssAddCrime('vent', SS.nearbyVent.x, SS.nearbyVent.y, SS.nearbyVent.room, `Broken Vent in ${SS.nearbyVent.room}!`, '🕳️', '#a855f7');
+          p.x = dest.x; p.y = dest.y; SFX.dash(); showToast(`VENTED TO ${dest.room}!`, 1400);
+        }
+        return;
+      }
+      if (SS.nearbyStation) {
+        const s = SS.nearbyStation;
+        if (s.type === 'btn') { SS.emergenciesLeft--; ssStartMeeting('You', 'EMERGENCY MEETING CALLED!'); }
+        else if (s.type === 'sab') { SS.lightsOff = false; SFX.taskDone(); showToast('LIGHTS RESTORED!', 1800); ssUpdateHUD(); }
+        else if (s.type === 'cctv') {
+          SS.paused = true; document.getElementById('ssModalSub').textContent = 'SECURITY'; document.getElementById('ssModalTitle').textContent = 'LIVE CCTV'; ssModal.classList.remove('hidden');
+          const cams = ['CAFETERIA', 'ELECTRICAL', 'REACTOR', 'NAVIGATION'];
+          ssModalBody.innerHTML = `<div class="grid grid-cols-2 gap-2 w-full">${cams.map(c => {
+            const ppl = SS.actors.filter(a => a.alive && ssRoomAt(a.x, a.y) === c).map(a => a.name);
+            return `<div class="bg-slate-950 border border-cyan-500/40 rounded-xl p-2.5"><div class="text-[10px] font-sci text-emerald-400">${c}</div><div class="text-xs text-slate-200 mt-1">${ppl.join(', ') || 'Empty'}</div></div>`;
+          }).join('')}</div>`;
+        } else if (s.type === 'task') {
+          SS.paused = true; document.getElementById('ssModalSub').textContent = s.room; document.getElementById('ssModalTitle').textContent = s.label; ssModal.classList.remove('hidden');
+          const win = () => { s.done = true; if (p && p.tasksLeft > 0) p.tasksLeft--; SFX.taskDone(); ssCloseModal(); ssUpdateHUD(); showToast(`${s.label} DONE!`, 1600); };
+          if (s.id === 'wiring') {
+            const cols = ['#ef4444', '#3b82f6', '#eab308', '#ec4899'], right = [...cols].sort(() => Math.random() - 0.5);
+            let sel = null, done = 0;
+            ssModalBody.innerHTML = `<div class="w-full flex justify-between gap-6 px-3"><div id="wL" class="flex flex-col gap-3 w-1/2"></div><div id="wR" class="flex flex-col gap-3 w-1/2"></div></div>`;
+            cols.forEach(c => { const b = document.createElement('button'); b.className = 'sci-btn h-10 rounded-xl border-2 border-slate-950 cursor-pointer'; b.style.background = c; b.onclick = () => { sel = { c, b }; SFX.snap(); }; document.getElementById('wL').appendChild(b); });
+            right.forEach(c => { const b = document.createElement('button'); b.className = 'sci-btn h-10 rounded-xl border-2 border-slate-950 cursor-pointer'; b.style.background = c; b.onclick = () => { if (sel && sel.c === c) { sel.b.disabled = b.disabled = true; sel.b.innerText = b.innerText = '✓'; sel = null; done++; SFX.snap(); if (done === 4) setTimeout(win, 220); } else SFX.error(); }; document.getElementById('wR').appendChild(b); });
+          } else if (s.id === 'bioscan' || s.id === 'o2cal') {
+            let pos = 0, dir = 1, hits = 0;
+            ssModalBody.innerHTML = `<div class="relative w-full h-12 bg-slate-950 rounded-xl border-2 border-slate-600 overflow-hidden mb-4"><div class="absolute inset-y-0 bg-emerald-500/35 border-x-2 border-emerald-400" style="left:36%;width:28%"></div><div id="msBar" class="absolute inset-y-0 w-3 bg-cyan-400"></div></div><button id="msBtn" class="sci-btn w-full py-3 rounded-xl bg-cyan-500 text-slate-950 font-sci font-black cursor-pointer">LOCK (0/3)</button>`;
+            const tick = () => { pos += dir * 1.9; if (pos >= 96 || pos <= 0) dir *= -1; const bar = document.getElementById('msBar'); if (bar) bar.style.left = pos + '%'; SS.activeTaskRAF = requestAnimationFrame(tick); };
+            SS.activeTaskRAF = requestAnimationFrame(tick);
+            document.getElementById('msBtn').onclick = () => { if (pos >= 34 && pos <= 64) { hits++; SFX.snap(); document.getElementById('msBtn').textContent = `LOCK (${hits}/3)`; if (hits >= 3) { cancelAnimationFrame(SS.activeTaskRAF); setTimeout(win, 200); } } else { hits = 0; SFX.error(); } };
+          } else if (s.id === 'reactor') {
+            const seq = Array.from({ length: 3 }, () => Math.floor(Math.random() * 4)); let idx = 0;
+            ssModalBody.innerHTML = `<div class="text-xs font-sci text-purple-300 mb-2">REPEAT 3 NODES</div><div class="grid grid-cols-2 gap-3 w-48">${[0,1,2,3].map(n => `<button data-n="${n}" class="r-node sci-btn h-16 rounded-xl bg-slate-800 border-2 border-purple-400 font-sci font-black cursor-pointer">${n+1}</button>`).join('')}</div><div class="text-xs text-cyan-300 mt-3 font-sci">SEQ: ${seq.map(x=>x+1).join(' → ')}</div>`;
+            ssModalBody.querySelectorAll('.r-node').forEach(btn => btn.onclick = () => {
+              if (Number(btn.dataset.n) === seq[idx]) { idx++; SFX.snap(); btn.classList.add('bg-emerald-600'); if (idx >= seq.length) setTimeout(win, 200); }
+              else { idx = 0; SFX.error(); ssModalBody.querySelectorAll('.r-node').forEach(b => b.classList.remove('bg-emerald-600')); }
+            });
+          } else {
+            let pct = 0;
+            ssModalBody.innerHTML = `<div class="w-full h-6 bg-slate-950 rounded-full overflow-hidden border border-slate-600 mb-4"><div id="upBar" class="h-full w-0 bg-sky-400 transition-all"></div></div><button id="upBtn" class="sci-btn w-full py-3 rounded-xl bg-sky-500 text-slate-950 font-sci font-black cursor-pointer">RUN DIAGNOSTIC</button>`;
+            document.getElementById('upBtn').onclick = () => { pct = Math.min(100, pct + 25); SFX.snap(); document.getElementById('upBar').style.width = pct + '%'; if (pct >= 100) setTimeout(win, 200); };
+          }
+        }
+      }
+    }
+
+    function ssAddMeetingChat(sender, text, color = '#e2e8f0') {
+      const log = document.getElementById('ssChatLog');
+      const div = document.createElement('div');
+      div.className = 'bg-slate-900/80 px-2.5 py-1.5 rounded-xl border border-slate-800 break-words';
+      div.innerHTML = `<span class="font-sci font-bold text-[10px]" style="color:${color}">${sender}</span> <span class="text-slate-100">${text.replace(/</g, '&lt;')}</span>`;
+      log.appendChild(div); log.scrollTop = log.scrollHeight;
+    }
+
+    function ssStartMeeting(caller, reason) {
+      SS.paused = true; SFX.meeting();
+      SS.playerVote = null; SS.playerAccusedCount = 0; SS.playerDefended = false; SS.meetingSuspicion = {};
+      document.getElementById('ssMeetingBanner').textContent = reason;
+      document.getElementById('ssVoteStatusText').textContent = 'No timer — discuss & ally, then click START VOTE.';
+      document.getElementById('ssMeetingModal').classList.remove('hidden');
+      const grid = document.getElementById('ssVoteGrid'); grid.innerHTML = '';
+      SS.actors.forEach(a => {
+        const card = document.createElement('button'); card.disabled = !a.alive;
+        card.className = `sci-btn flex items-center gap-2 p-2 rounded-xl border text-left ${a.alive ? 'bg-slate-900 border-slate-600 hover:border-cyan-400 cursor-pointer' : 'bg-slate-950/60 border-slate-800 opacity-45'}`;
+        card.innerHTML = `<span class="w-6 h-6 rounded-full border border-slate-950 shrink-0" style="background:${a.color}"></span><span class="font-sci text-xs font-bold ${a.alive ? 'text-white' : 'text-slate-500 line-through'}">${a.name}${a.allied ? ' ★' : ''}</span>`;
+        card.onclick = () => { SS.playerVote = a.id; SFX.snap(); document.getElementById('ssVoteStatusText').textContent = `Voted: ${a.name} — click START VOTE to tally`; };
+        grid.appendChild(card);
+      });
+      const chat = document.getElementById('ssChatLog'); chat.innerHTML = '';
+      ssAddMeetingChat('SYSTEM', reason, '#f59e0b');
+      const allies = SS.actors.filter(a => a.alive && !a.isPlayer && a.allied);
+      allies.forEach(al => ssAddMeetingChat(al.name, `I've got your back—ready when you hit START VOTE.`, al.color));
+      if (!allies.length) {
+        const s = ssPick(SS.actors.filter(a => a.alive && !a.isPlayer));
+        if (s) ssAddMeetingChat(s.name, `Who looks sus? Drop a name or defense!`, s.color);
+      }
+    }
+
+    function ssSendMeetingChat() {
+      const inp = document.getElementById('ssChatInput');
+      const raw = inp.value.trim(); if (!raw) return; inp.value = ''; SFX.snap();
+      ssAddMeetingChat('You', raw, SS.actors[0].color);
+      const intent = ssParseIntent(raw);
+      if (intent.isDefense) SS.playerAccusedCount = 0;
+      if (intent.isAccusation && intent.mentionedActor) SS.playerAccusedCount++;
+      const aliveBots = SS.actors.filter(a => a.alive && !a.isPlayer);
+      const responders = [];
+      if (intent.mentionedActor && intent.mentionedActor.alive && !intent.mentionedActor.isPlayer) responders.push(intent.mentionedActor);
+      const ally = aliveBots.find(b => b.allied && (!intent.mentionedActor || b.id !== intent.mentionedActor.id));
+      if (ally) responders.push(ally);
+      if (!responders.length && aliveBots.length) responders.push(ssPick(aliveBots));
+      responders.slice(0, 2).forEach(bot => ssAddMeetingChat(bot.name, ssGenerateBotReply(bot, intent, 'meeting'), bot.color));
+    }
+
+    function ssResolveVotes() {
+      document.getElementById('ssMeetingModal').classList.add('hidden');
+      const counts = { skip: 0 }, reasons = [];
+      const alive = SS.actors.filter(a => a.alive);
+      if (SS.playerVote !== null) counts[SS.playerVote] = (counts[SS.playerVote] || 0) + 1;
+      let topSus = null, topScore = 0;
+      Object.entries(SS.meetingSuspicion).forEach(([n, s]) => { if (n !== 'You' && s > topScore && alive.some(a => a.name === n)) { topScore = s; topSus = n; } });
+      alive.forEach(a => {
+        if (a.isPlayer) return;
+        if (topSus && topScore >= 25 && (a.allied || Math.random() < 0.78)) {
+          const t = alive.find(x => x.name === topSus);
+          if (t) { counts[t.id] = (counts[t.id] || 0) + 1; reasons.push(`${a.name}→${t.name}`); return; }
+        }
+        if (a.allied && SS.playerVote !== null && SS.playerVote !== 'skip') {
+          counts[SS.playerVote] = (counts[SS.playerVote] || 0) + 1;
+          const vt = alive.find(x => x.id === SS.playerVote);
+          reasons.push(`${a.name}→${vt ? vt.name : 'skip'} (ally)`); return;
+        }
+        if (a.isImpostor && SS.playerAccusedCount >= 3 && !SS.playerDefended && Math.random() < 0.55) {
+          counts[0] = (counts[0] || 0) + 1; reasons.push(`${a.name}→You (framed)`); return;
+        }
+        counts.skip++; reasons.push(`${a.name}→Skip`);
+      });
+      let topKey = 'skip', topVal = 0, tie = false;
+      Object.entries(counts).forEach(([k, v]) => { if (v > topVal) { topVal = v; topKey = k; tie = false; } else if (v === topVal && v > 0) tie = true; });
+      const ejectModal = document.getElementById('ssEjectModal');
+      SFX.eject(); ejectModal.classList.remove('hidden');
+      let playerEjected = false;
+      if (tie || topKey === 'skip') document.getElementById('ssEjectText').textContent = 'No one was ejected. (Skipped)';
+      else {
+        const victim = SS.actors.find(a => String(a.id) === String(topKey));
+        if (victim) {
+          victim.alive = false;
+          if (victim.isPlayer) { playerEjected = true; document.getElementById('ssEjectText').textContent = 'You were ejected.'; }
+          else document.getElementById('ssEjectText').textContent = `${victim.name} was ${victim.isImpostor ? 'An Impostor!' : 'not An Impostor.'}`;
+        }
+      }
+      document.getElementById('ssEjectSub').textContent = reasons.slice(0, 4).join(' • ');
+      SS.bodies = []; SS.crimes = []; SS.lastReportedCrime = null; SS.meetingCooldown = 16;
+      setTimeout(() => {
+        ejectModal.classList.add('hidden');
+        if (playerEjected) {
+          showEndModal({ win: false, title: 'DEFEAT', sub: 'EJECTED', desc: 'You were ejected by the crew!', replayFn: startSpaceSus });
+          return;
+        }
+        SS.paused = false; ssUpdateHUD(); ssCheckWin();
+      }, 2400);
+    }
+
+    document.getElementById('hubRoleCrew').onclick = () => {
+      SS.roleMode = 'crew';
+      document.getElementById('hubRoleCrew').className = 'sci-btn py-2 rounded-lg text-[11px] font-sci font-bold bg-cyan-500 text-slate-950 cursor-pointer';
+      document.getElementById('hubRoleRand').className = 'sci-btn py-2 rounded-lg text-[11px] font-sci font-bold text-slate-300 cursor-pointer';
+    };
+    document.getElementById('hubRoleRand').onclick = () => {
+      SS.roleMode = 'random';
+      document.getElementById('hubRoleRand').className = 'sci-btn py-2 rounded-lg text-[11px] font-sci font-bold bg-red-500 text-white cursor-pointer';
+      document.getElementById('hubRoleCrew').className = 'sci-btn py-2 rounded-lg text-[11px] font-sci font-bold text-slate-300 cursor-pointer';
+    };
+    document.getElementById('launchSpaceSusBtn').onclick = startSpaceSus;
+    document.getElementById('ssLiveChatToggleBtn').onclick = () => document.getElementById('ssLiveChatDrawer').classList.toggle('hidden');
+    document.getElementById('ssCloseLiveChatBtn').onclick = () => document.getElementById('ssLiveChatDrawer').classList.add('hidden');
+    document.getElementById('ssSendLiveChatBtn').onclick = ssSendLiveChat;
+    document.getElementById('ssLiveChatInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ssSendLiveChat(); } });
+    document.querySelectorAll('.ss-live-chip').forEach(c => c.onclick = () => { document.getElementById('ssLiveChatInput').value = c.dataset.live; ssSendLiveChat(); });
+    document.getElementById('ssSendChatBtn').onclick = ssSendMeetingChat;
+    document.getElementById('ssChatInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ssSendMeetingChat(); } });
+    document.querySelectorAll('.ss-quick-chip').forEach(c => c.onclick = () => { document.getElementById('ssChatInput').value = c.dataset.msg; ssSendMeetingChat(); });
+    document.getElementById('ssSkipVoteBtn').onclick = () => { SS.playerVote = 'skip'; ssResolveVotes(); };
+    document.getElementById('ssStartVoteBtn').onclick = ssResolveVotes;
+    document.getElementById('ssSabLightsBtn').onclick = () => {
+      if (!SS.lightsOff) {
+        SS.lightsOff = true;
+        ssAddCrime('tamper', 300, 940, 'ELECTRICAL', 'Tampered Wiring Box in Electrical!', '⚡', '#fde047');
+        SFX.error(); showToast('SABOTAGED LIGHTS!', 1600); ssUpdateHUD();
+      }
+    };
+    document.getElementById('ssUseBtn').onclick = ssTriggerUse;
+    document.getElementById('ssReportBtn').onclick = ssReportNearby;
+    document.getElementById('ssDashBtn').onclick = () => { if (SS.dashCooldown <= 0) { SS.dashCooldown = 4; SS.dashActive = 0.28; SFX.dash(); } };
+    document.getElementById('ssToggleMapBtn').onclick = () => { SS.showMiniMap = !SS.showMiniMap; document.getElementById('ssMiniMapWrap').classList.toggle('hidden', !SS.showMiniMap); };
+
+    const ssJb = document.getElementById('ssJoyBase'), ssJk = document.getElementById('ssJoyKnob');
+    function ssJoyMove(cx, cy) {
+      const r = ssJb.getBoundingClientRect(), mx = r.width / 2 - 14;
+      let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2), d = Math.hypot(dx, dy);
+      if (d > mx) { dx = dx / d * mx; dy = dy / d * mx; }
+      ssJk.style.transform = `translate(${dx}px,${dy}px)`; SS.joy.dx = dx / mx; SS.joy.dy = dy / mx;
+    }
+    ssJb.addEventListener('pointerdown', e => { e.stopPropagation(); SFX.init(); SS.joy.active = true; ssJb.setPointerCapture(e.pointerId); ssJoyMove(e.clientX, e.clientY); });
+    ssJb.addEventListener('pointermove', e => { if (SS.joy.active) ssJoyMove(e.clientX, e.clientY); });
+    const ssJoyEnd = () => { SS.joy.active = false; SS.joy.dx = 0; SS.joy.dy = 0; ssJk.style.transform = 'translate(0,0)'; };
+    ssJb.addEventListener('pointerup', ssJoyEnd); ssJb.addEventListener('pointercancel', ssJoyEnd);
+    ssCanvas.addEventListener('pointerdown', e => {
+      if (!SS.running || SS.paused) return;
+      const r = ssWrap.getBoundingClientRect();
+      const wx = (e.clientX - r.left - r.width / 2) / SS.viewScale + SS.camX;
+      const wy = (e.clientY - r.top - r.height / 2) / SS.viewScale + SS.camY;
+      if (ssIsWalkable(wx, wy)) SS.tapTarget = { x: wx, y: wy };
+    });
+
+    /*************************************************************************
+     * GAME 2: 3D BLOXD.IO-STYLE MINECRAFT PARKOUR (THREE.JS)
+     *************************************************************************/
+    const mcWrap = document.getElementById('mcCanvasWrap');
+    const mcThreeContainer = document.getElementById('mcThreeContainer');
+
+    // Procedural Pixel-Art Voxel Canvas Textures
+    function makeVoxelTexture(baseColor, speckleColors, topStripe = null) {
+      const c = document.createElement('canvas');
+      c.width = 16; c.height = 16;
+      const g = c.getContext('2d');
+      g.fillStyle = baseColor; g.fillRect(0, 0, 16, 16);
+      for (let i = 0; i < 42; i++) {
+        g.fillStyle = speckleColors[i % speckleColors.length];
+        g.fillRect(Math.floor(Math.random() * 16), Math.floor(Math.random() * 16), 1, 1);
+      }
+      if (topStripe) {
+        g.fillStyle = topStripe; g.fillRect(0, 0, 16, 4);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      return tex;
+    }
+
+    const MC = {
+      running: false, mode: 'okay',
+      scene: null, camera: null, renderer: null, materials: null,
+      blocks: [], checkpoints: [], portalBox: null, portalMesh: null,
+      group: null,
+      spawn: { x: 0, y: 2.2, z: 0 },
+      currentCp: 0, deaths: 0, elapsed: 0,
+      bhopStreak: 0, bhopBoost: 0, airLandTimer: 0,
+      yaw: 0, pitch: -0.05,
+      pos: { x: 0, y: 2.2, z: 0 },
+      vel: { x: 0, y: 0, z: 0 },
+      onGround: false, onIce: false, coyote: 0, jumpBuf: 0,
+      keys: { fwd: false, back: false, left: false, right: false, jump: false, sprint: false, crouch: false },
+      joy: { active: false, dx: 0, dy: 0 },
+      dragLook: { active: false, id: null, lastX: 0, lastY: 0 }
+    };
+
+    function mcInitThree() {
+      if (MC.renderer) return;
+      if (typeof THREE === 'undefined') {
+        showToast('Three.js failed to load from CDN.', 3500);
+        return;
+      }
+      MC.scene = new THREE.Scene();
+      MC.scene.background = new THREE.Color(0x0b162c);
+      MC.scene.fog = new THREE.FogExp2(0x0b162c, 0.012);
+
+      MC.camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 220);
+      MC.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+      MC.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      mcThreeContainer.innerHTML = '';
+      mcThreeContainer.appendChild(MC.renderer.domElement);
+
+      const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95);
+      MC.scene.add(hemi);
+      const dir = new THREE.DirectionalLight(0xffffff, 0.75);
+      dir.position.set(18, 40, 12);
+      MC.scene.add(dir);
+
+      MC.materials = {
+        grass: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#7c4d25', ['#5c381b', '#8c5a30'], '#22c55e') }),
+        stone: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#64748b', ['#475569', '#94a3b8']) }),
+        planks: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#b45309', ['#92400e', '#d97706']) }),
+        slime: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#65a30d', ['#a3e635', '#4d7c0f']), transparent: true, opacity: 0.9 }),
+        ice: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#67e8f9', ['#cffafe', '#22d3ee']), transparent: true, opacity: 0.88 }),
+        sand: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#fde047', ['#eab308', '#fef08a']) }),
+        gold: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#eab308', ['#fde047', '#ca8a04']) }),
+        lava: new THREE.MeshBasicMaterial({ map: makeVoxelTexture('#ea580c', ['#f97316', '#dc2626', '#facc15']) }),
+        obsidian: new THREE.MeshLambertMaterial({ map: makeVoxelTexture('#1e1b4b', ['#312e81', '#0f172a']) }),
+        portal: new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.75, side: THREE.DoubleSide })
+      };
+
+      // Lava floor plane far below
+      const lavaGeo = new THREE.PlaneGeometry(260, 260);
+      const lavaMesh = new THREE.Mesh(lavaGeo, MC.materials.lava);
+      lavaMesh.rotation.x = -Math.PI / 2;
+      lavaMesh.position.set(0, -10, -45);
+      MC.scene.add(lavaMesh);
+
+      // Mouse look & pointer lock
+      const dom = MC.renderer.domElement;
+      dom.addEventListener('click', () => {
+        if (MC.running && !('ontouchstart' in window) && dom.requestPointerLock) {
+          try { dom.requestPointerLock(); } catch (e) {}
+        }
+      });
+      document.addEventListener('pointerlockchange', () => {
+        const locked = document.pointerLockElement === dom;
+        document.getElementById('mcLookHint').classList.toggle('hidden', locked);
+      });
+      document.addEventListener('mousemove', (e) => {
+        if (!MC.running || document.pointerLockElement !== dom) return;
+        MC.yaw -= e.movementX * 0.0024;
+        MC.pitch = Math.max(-1.45, Math.min(1.45, MC.pitch - e.movementY * 0.0024));
+      });
+      // Touch / drag look fallback
+      dom.addEventListener('pointerdown', (e) => {
+        if (!MC.running) return;
+        MC.dragLook.active = true; MC.dragLook.id = e.pointerId;
+        MC.dragLook.lastX = e.clientX; MC.dragLook.lastY = e.clientY;
+      });
+      dom.addEventListener('pointermove', (e) => {
+        if (!MC.running || !MC.dragLook.active || e.pointerId !== MC.dragLook.id) return;
+        const dx = e.clientX - MC.dragLook.lastX;
+        const dy = e.clientY - MC.dragLook.lastY;
+        MC.dragLook.lastX = e.clientX; MC.dragLook.lastY = e.clientY;
+        MC.yaw -= dx * 0.0055;
+        MC.pitch = Math.max(-1.45, Math.min(1.45, MC.pitch - dy * 0.0055));
+      });
+      const endDrag = (e) => { if (e.pointerId === MC.dragLook.id) MC.dragLook.active = false; };
+      dom.addEventListener('pointerup', endDrag);
+      dom.addEventListener('pointercancel', endDrag);
+    }
+
+    function mcBuildCourse(mode) {
+      mcInitThree();
+      MC.mode = mode;
+      MC.deaths = 0; MC.elapsed = 0; MC.currentCp = 0;
+      MC.bhopStreak = 0; MC.bhopBoost = 0; MC.airLandTimer = 0;
+      MC.blocks = []; MC.checkpoints = [];
+
+      if (MC.group) MC.scene.remove(MC.group);
+      MC.group = new THREE.Group();
+      MC.scene.add(MC.group);
+
+      MC.scene.background = new THREE.Color(mode === 'difficult' ? 0x1a0b24 : 0x0b1a30);
+      MC.scene.fog = new THREE.FogExp2(mode === 'difficult' ? 0x1a0b24 : 0x0b1a30, 0.014);
+
+      const addBlock = (x, y, z, sx, sy, sz, type = 'grass', extra = {}) => {
+        const geo = new THREE.BoxGeometry(sx, sy, sz);
+        const mesh = new THREE.Mesh(geo, MC.materials[type] || MC.materials.stone);
+        mesh.position.set(x, y, z);
+        MC.group.add(mesh);
+        MC.blocks.push({
+          x, y, z, sx, sy, sz, type, mesh,
+          baseX: x, baseY: y, baseZ: z,
+          moveX: extra.moveX || 0, moveY: extra.moveY || 0, speed: extra.speed || 1.5, phase: extra.phase || 0,
+          crumbling: false, crumbleTimer: 0, fallen: false, respawnTimer: 0
+        });
+        if (type === 'gold') {
+          MC.checkpoints.push({ x, y: y + sy / 2, z, activated: false });
+        }
+      };
+
+      const addPortal = (x, y, z) => {
+        addBlock(x - 1.6, y + 2, z, 0.8, 4.8, 0.8, 'obsidian');
+        addBlock(x + 1.6, y + 2, z, 0.8, 4.8, 0.8, 'obsidian');
+        addBlock(x, y + 4.4, z, 4.0, 0.8, 0.8, 'obsidian');
+        const pGeo = new THREE.PlaneGeometry(2.6, 3.8);
+        MC.portalMesh = new THREE.Mesh(pGeo, MC.materials.portal);
+        MC.portalMesh.position.set(x, y + 2.1, z);
+        MC.group.add(MC.portalMesh);
+        MC.portalBox = { x, y: y + 2.1, z, r: 2.1 };
+      };
+
+      if (mode === 'okay') {
+        addBlock(0, 0, 0, 5, 1, 5, 'gold');
+        addBlock(0, 0.4, -6, 3.5, 1, 3.5, 'grass');
+        addBlock(0, 0.8, -12, 3.5, 1, 3.5, 'grass');
+        addBlock(0, 0.6, -18, 3.2, 1, 3.2, 'slime');
+        addBlock(0, 3.8, -25, 4.5, 1, 4.5, 'gold');
+        addBlock(0, 3.8, -32, 3.2, 1, 5.5, 'ice');
+        addBlock(0, 3.8, -40, 3.2, 1, 5.5, 'ice');
+        addBlock(0, 4.0, -48, 3.5, 1, 3.5, 'planks', { moveX: 3.0, speed: 1.4 });
+        addBlock(0, 4.2, -56, 4.5, 1, 4.5, 'gold');
+        addBlock(0, 4.2, -63, 3.0, 1, 3.0, 'sand');
+        addBlock(0, 4.6, -70, 3.0, 1, 3.0, 'slime');
+        addBlock(0, 8.0, -78, 5.5, 1, 5.5, 'stone');
+        addPortal(0, 8.5, -79.5);
+      } else {
+        // DIFFICULT: tighter gaps, crumbling sand, fast moving stone, ice slides, head-hitters & pillar neo!
+        addBlock(0, 0, 0, 4, 1, 4, 'gold');
+        addBlock(0, 0.5, -6, 2.2, 1, 2.2, 'sand');
+        addBlock(0, 1.0, -12.5, 2.2, 1, 2.2, 'sand');
+        addBlock(0, 0.8, -19, 2.2, 1, 2.2, 'slime');
+        addBlock(0, 4.5, -26.5, 2.6, 1, 2.6, 'stone');
+        // Head-hitter beam
+        addBlock(0, 7.6, -26.5, 3.2, 1, 1.4, 'obsidian');
+        addBlock(0, 4.5, -33.5, 2.2, 1, 5.2, 'ice');
+        addBlock(0, 4.7, -42, 2.4, 1, 2.4, 'stone', { moveX: 3.6, speed: 2.3 });
+        addBlock(0, 5.0, -50, 3.8, 1, 3.8, 'gold');
+        // Pillar Neo jump
+        addBlock(0, 5.0, -56, 2.2, 1, 2.2, 'planks');
+        addBlock(0, 7.0, -59, 1.4, 3.5, 1.4, 'obsidian');
+        addBlock(2.2, 5.4, -61.5, 2.2, 1, 2.2, 'sand');
+        addBlock(0, 5.6, -68, 2.2, 1, 2.2, 'slime');
+        addBlock(0, 9.2, -76, 2.5, 1, 2.5, 'stone', { moveY: 1.8, speed: 2.1 });
+        addBlock(0, 9.5, -84, 4.8, 1, 4.8, 'stone');
+        addPortal(0, 10.0, -85.5);
+      }
+
+      MC.checkpoints[0].activated = true;
+      MC.spawn = { x: 0, y: 2.4, z: 0 };
+      mcRespawn(true);
+      mcUpdateHUD();
+    }
+
+    function mcRespawn(silent = false) {
+      MC.pos = { x: MC.spawn.x, y: MC.spawn.y, z: MC.spawn.z };
+      MC.vel = { x: 0, y: 0, z: 0 };
+      MC.onGround = false; MC.yaw = 0; MC.pitch = -0.05;
+      MC.bhopStreak = 0; MC.bhopBoost = 0;
+      MC.blocks.forEach(b => {
+        b.crumbling = false; b.crumbleTimer = 0; b.fallen = false; b.respawnTimer = 0;
+        b.mesh.visible = true;
+      });
+      if (!silent) { MC.deaths++; SFX.lava(); mcUpdateHUD(); showToast('FELL IN LAVA — RESPAWNED', 1100); }
+    }
+
+    function mcUpdateHUD() {
+      const badge = document.getElementById('mcModeBadge');
+      badge.textContent = MC.mode === 'okay' ? 'OKAY (NORMAL)' : 'DIFFICULT (HARD)';
+      badge.className = MC.mode === 'okay'
+        ? 'px-2.5 py-0.5 rounded-md font-sci text-[10px] font-bold bg-emerald-500/20 border border-emerald-400 text-emerald-300'
+        : 'px-2.5 py-0.5 rounded-md font-sci text-[10px] font-bold bg-red-500/25 border border-red-400 text-red-300';
+      document.getElementById('mcCheckpointText').textContent = `${MC.currentCp + 1}/${Math.max(1, MC.checkpoints.length)}`;
+      document.getElementById('mcDeathText').textContent = MC.deaths;
+      document.getElementById('mcTimerText').textContent = MC.elapsed.toFixed(1) + 's';
+      const bhopEl = document.getElementById('mcBhopBadge');
+      if (MC.bhopStreak > 0) {
+        bhopEl.textContent = `B-HOP x${MC.bhopStreak}`;
+        bhopEl.classList.remove('hidden');
+      } else {
+        bhopEl.classList.add('hidden');
+      }
+    }
+
+    function startMinecraft(mode) {
+      SFX.init();
+      activeArcadeGame = 'minecraft';
+      SS.running = false;
+      document.getElementById('hubScreen').classList.add('hidden');
+      document.getElementById('spaceSusScreen').classList.add('hidden');
+      document.getElementById('mcScreen').classList.remove('hidden');
+      document.getElementById('activeTitleBadge').textContent = `MINECRAFT PARKOUR 3D // ${mode.toUpperCase()}`;
+      mcBuildCourse(mode);
+      MC.running = true;
+      requestAnimationFrame(() => mcResize());
+    }
+
+    function mcResize() {
+      if (!MC.renderer || !MC.camera) return;
+      const r = mcWrap.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      MC.camera.aspect = r.width / r.height;
+      MC.camera.updateProjectionMatrix();
+      MC.renderer.setSize(r.width, r.height);
+    }
+
+    function mcStep(dt) {
+      MC.elapsed += dt;
+      document.getElementById('mcTimerText').textContent = MC.elapsed.toFixed(1) + 's';
+      const t = MC.elapsed;
+
+      // Update moving & crumbling voxel blocks
+      MC.blocks.forEach(b => {
+        if (b.moveX) b.x = b.baseX + Math.sin(t * b.speed + b.phase) * b.moveX;
+        if (b.moveY) b.y = b.baseY + Math.sin(t * b.speed + b.phase) * b.moveY;
+        b.mesh.position.set(b.x, b.y, b.z);
+        if (b.crumbling && !b.fallen) {
+          b.crumbleTimer += dt;
+          b.mesh.position.x = b.x + (Math.random() - 0.5) * 0.14;
+          if (b.crumbleTimer > (MC.mode === 'difficult' ? 0.36 : 0.65)) {
+            b.fallen = true; b.respawnTimer = 2.5; b.mesh.visible = false;
+          }
+        } else if (b.fallen) {
+          b.respawnTimer -= dt;
+          if (b.respawnTimer <= 0) {
+            b.fallen = false; b.crumbling = false; b.crumbleTimer = 0; b.mesh.visible = true;
+          }
+        }
+      });
+
+      if (MC.portalMesh) {
+        MC.portalMesh.material.opacity = 0.55 + Math.sin(t * 5) * 0.2;
+      }
+
+      // Movement vector from camera yaw
+      let inFwd = (MC.keys.fwd ? 1 : 0) - (MC.keys.back ? 1 : 0);
+      let inRight = (MC.keys.right ? 1 : 0) - (MC.keys.left ? 1 : 0);
+      if (MC.joy.active) { inFwd = -MC.joy.dy; inRight = MC.joy.dx; }
+      const len = Math.hypot(inFwd, inRight);
+      if (len > 1) { inFwd /= len; inRight /= len; }
+
+      const sinY = Math.sin(MC.yaw), cosY = Math.cos(MC.yaw);
+      const wishX = -sinY * inFwd + cosY * inRight;
+      const wishZ = -cosY * inFwd - sinY * inRight;
+
+      const baseSpd = MC.keys.crouch ? 4.2 : (MC.keys.sprint ? 9.4 : 6.7);
+      const maxSpd = baseSpd + MC.bhopBoost;
+      const accel = MC.onIce ? 8 : (MC.onGround ? 55 : 22);
+      const drag = MC.onIce ? 0.985 : (MC.onGround ? 0.80 : 0.965);
+
+      if (len > 0.01) {
+        MC.vel.x += wishX * accel * dt;
+        MC.vel.z += wishZ * accel * dt;
+        const hSpd = Math.hypot(MC.vel.x, MC.vel.z);
+        if (hSpd > maxSpd) {
+          MC.vel.x = (MC.vel.x / hSpd) * maxSpd;
+          MC.vel.z = (MC.vel.z / hSpd) * maxSpd;
+        }
+      } else {
+        MC.vel.x *= drag;
+        MC.vel.z *= drag;
+      }
+
+      if (MC.onGround) {
+        MC.coyote = 0.11;
+        MC.airLandTimer += dt;
+        if (MC.airLandTimer > 0.25 && MC.bhopStreak > 0) {
+          MC.bhopStreak = 0; MC.bhopBoost = 0; mcUpdateHUD();
+        }
+      } else {
+        MC.coyote -= dt;
+        MC.airLandTimer = 0;
+      }
+
+      if (MC.keys.jump) MC.jumpBuf = 0.12; else MC.jumpBuf -= dt;
+
+      if (MC.jumpBuf > 0 && MC.coyote > 0) {
+        // Bloxd.io B-Hop stacking!
+        if (len > 0.1 && MC.airLandTimer > 0 && MC.airLandTimer < 0.2) {
+          MC.bhopStreak = Math.min(8, MC.bhopStreak + 1);
+          MC.bhopBoost = Math.min(4.2, MC.bhopStreak * 0.65);
+          SFX.bhop();
+        } else {
+          SFX.jump();
+        }
+        MC.vel.y = 9.4;
+        MC.onGround = false; MC.coyote = 0; MC.jumpBuf = 0;
+        mcUpdateHUD();
+      }
+
+      MC.vel.y -= 25.5 * dt; // crisp gravity
+      const prevY = MC.pos.y;
+      MC.pos.x += MC.vel.x * dt;
+      MC.pos.z += MC.vel.z * dt;
+      MC.pos.y += MC.vel.y * dt;
+
+      const feetH = MC.keys.crouch ? 1.25 : 1.72;
+      const pRad = 0.36;
+      MC.onGround = false; MC.onIce = false;
+
+      for (const b of MC.blocks) {
+        if (b.fallen) continue;
+        const hx = b.sx / 2 + pRad, hz = b.sz / 2 + pRad;
+        if (Math.abs(MC.pos.x - b.x) < hx && Math.abs(MC.pos.z - b.z) < hz) {
+          const top = b.y + b.sy / 2;
+          const bot = b.y - b.sy / 2;
+          // Land on top
+          if (MC.vel.y <= 0 && prevY - feetH >= top - 0.55 && MC.pos.y - feetH <= top) {
+            MC.pos.y = top + feetH;
+            if (b.type === 'slime') {
+              MC.vel.y = 14.4; MC.onGround = false; SFX.bounce();
+            } else {
+              MC.vel.y = 0; MC.onGround = true;
+              if (b.type === 'ice') MC.onIce = true;
+              if (b.type === 'sand') b.crumbling = true;
+            }
+          } else if (MC.vel.y > 0 && prevY < bot && MC.pos.y > bot) {
+            // Head-hitter bump
+            MC.pos.y = bot - 0.05; MC.vel.y = -1.5;
+          }
+        }
+      }
+
+      // Checkpoints
+      MC.checkpoints.forEach((cp, idx) => {
+        if (!cp.activated && Math.hypot(MC.pos.x - cp.x, MC.pos.z - cp.z) < 2.4 && Math.abs((MC.pos.y - feetH) - cp.y) < 1.2) {
+          cp.activated = true; MC.currentCp = idx;
+          MC.spawn = { x: cp.x, y: cp.y + 2.2, z: cp.z };
+          SFX.checkpoint(); showToast(`CHECKPOINT ${idx + 1}/${MC.checkpoints.length}!`, 1400);
+          mcUpdateHUD();
+        }
+      });
+
+      // Lava respawn
+      if (MC.pos.y < -8) mcRespawn(false);
+
+      // Portal victory
+      if (MC.portalBox && Math.hypot(MC.pos.x - MC.portalBox.x, MC.pos.z - MC.portalBox.z) < MC.portalBox.r && Math.abs(MC.pos.y - MC.portalBox.y) < 3.0) {
+        MC.running = false;
+        showEndModal({
+          win: true, title: 'PARKOUR CLEARED!',
+          sub: `${MC.mode.toUpperCase()} 3D COURSE COMPLETE`,
+          desc: 'You conquered the voxel course and earned your random VIP Door Code!',
+          stats: `TIME: ${MC.elapsed.toFixed(1)}s  •  DEATHS: ${MC.deaths}`,
+          replayFn: () => startMinecraft(MC.mode)
+        });
+        return;
+      }
+
+      // Update camera transform
+      if (MC.camera && MC.renderer) {
+        MC.camera.position.set(MC.pos.x, MC.pos.y, MC.pos.z);
+        MC.camera.rotation.order = 'YXZ';
+        MC.camera.rotation.y = MC.yaw;
+        MC.camera.rotation.x = MC.pitch;
+        MC.renderer.render(MC.scene, MC.camera);
+      }
+    }
+
+    // Minecraft Hub & Touch Bindings
+    document.getElementById('launchMcOkayBtn').onclick = () => startMinecraft('okay');
+    document.getElementById('launchMcHardBtn').onclick = () => startMinecraft('difficult');
+    document.getElementById('mcRestartBtn').onclick = () => mcBuildCourse(MC.mode);
+    document.getElementById('mcSwitchModeBtn').onclick = () => startMinecraft(MC.mode === 'okay' ? 'difficult' : 'okay');
+
+    const mcJb = document.getElementById('mcJoyBase'), mcJk = document.getElementById('mcJoyKnob');
+    function mcJoyMove(cx, cy) {
+      const r = mcJb.getBoundingClientRect(), mx = r.width / 2 - 14;
+      let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2), d = Math.hypot(dx, dy);
+      if (d > mx) { dx = dx / d * mx; dy = dy / d * mx; }
+      mcJk.style.transform = `translate(${dx}px,${dy}px)`;
+      MC.joy.dx = dx / mx; MC.joy.dy = dy / mx;
+    }
+    mcJb.addEventListener('pointerdown', e => { e.stopPropagation(); SFX.init(); MC.joy.active = true; mcJb.setPointerCapture(e.pointerId); mcJoyMove(e.clientX, e.clientY); });
+    mcJb.addEventListener('pointermove', e => { if (MC.joy.active) mcJoyMove(e.clientX, e.clientY); });
+    const mcJoyEnd = () => { MC.joy.active = false; MC.joy.dx = 0; MC.joy.dy = 0; mcJk.style.transform = 'translate(0,0)'; };
+    mcJb.addEventListener('pointerup', mcJoyEnd); mcJb.addEventListener('pointercancel', mcJoyEnd);
+
+    function bindMcBtn(id, keyName) {
+      const btn = document.getElementById(id);
+      const on = (e) => { e.preventDefault(); e.stopPropagation(); SFX.init(); MC.keys[keyName] = true; btn.classList.add('active'); };
+      const off = (e) => { e.preventDefault(); MC.keys[keyName] = false; btn.classList.remove('active'); };
+      btn.addEventListener('pointerdown', on);
+      btn.addEventListener('pointerup', off);
+      btn.addEventListener('pointercancel', off);
+      btn.addEventListener('pointerleave', off);
+    }
+    bindMcBtn('mcJumpBtn', 'jump');
+    bindMcBtn('mcSprintBtn', 'sprint');
+    bindMcBtn('mcCrouchBtn', 'crouch');
+
+    /*************************************************************************
+     * SHARED KEYBOARD DISPATCHER & MASTER LOOP
+     *************************************************************************/
+    const ssKm = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+    window.addEventListener('keydown', e => {
+      if (document.activeElement && ['ssChatInput', 'ssLiveChatInput'].includes(document.activeElement.id)) return;
+      if (activeArcadeGame === 'spacesus' && SS.running) {
+        if (ssKm[e.code]) SS.keys[ssKm[e.code]] = true;
+        if (e.code === 'KeyE') ssTriggerUse();
+        if (e.code === 'KeyR' && !SS.paused) ssReportNearby();
+        if ((e.code === 'KeyC' || e.code === 'KeyT') && !SS.paused) document.getElementById('ssLiveChatDrawer').classList.toggle('hidden');
+        if (e.code === 'KeyM' && !SS.paused && SS.emergenciesLeft > 0 && SS.meetingCooldown <= 0) { SS.emergenciesLeft--; ssStartMeeting('You', 'EMERGENCY MEETING CALLED!'); }
+        if (e.code === 'Space' && !SS.paused && SS.dashCooldown <= 0) { SS.dashCooldown = 4; SS.dashActive = 0.28; SFX.dash(); }
+      } else if (activeArcadeGame === 'minecraft' && MC.running) {
+        if (e.code === 'KeyW' || e.code === 'ArrowUp') MC.keys.fwd = true;
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') MC.keys.back = true;
+        if (e.code === 'KeyA' || e.code === 'ArrowLeft') MC.keys.left = true;
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') MC.keys.right = true;
+        if (e.code === 'Space') { e.preventDefault(); MC.keys.jump = true; }
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') MC.keys.sprint = true;
+        if (e.code === 'KeyC') MC.keys.crouch = true;
+      }
+    });
+    window.addEventListener('keyup', e => {
+      if (ssKm[e.code]) SS.keys[ssKm[e.code]] = false;
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') MC.keys.fwd = false;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') MC.keys.back = false;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') MC.keys.left = false;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') MC.keys.right = false;
+      if (e.code === 'Space') MC.keys.jump = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') MC.keys.sprint = false;
+      if (e.code === 'KeyC') MC.keys.crouch = false;
+    });
+
+    window.addEventListener('resize', () => {
+      if (activeArcadeGame === 'spacesus') ssResize();
+      if (activeArcadeGame === 'minecraft') mcResize();
+    });
+
+    let lastTs = 0;
+    function masterLoop(ts) {
+      const dt = Math.min((ts - lastTs) / 1000, 0.05); lastTs = ts;
+      if (activeArcadeGame === 'spacesus' && SS.running) {
+        if (!SS.paused) {
+          ssUpdatePlayer(dt); ssUpdateBots(dt);
+          if (SS.meetingCooldown > 0) SS.meetingCooldown -= dt;
+          if (SS.dashCooldown > 0) SS.dashCooldown -= dt;
+          if (SS.dashActive > 0) SS.dashActive -= dt;
+          if (SS.sabCooldown > 0) {
+            SS.sabCooldown -= dt;
+            if (SS.sabCooldown <= 0 && !SS.lightsOff && Math.random() < 0.65) {
+              SS.lightsOff = true; SS.sabCooldown = 38;
+              ssAddCrime('tamper', 300, 940, 'ELECTRICAL', 'Tampered Wiring Box in Electrical!', '⚡', '#fde047');
+              showToast('⚡ LIGHTS OUT! FIX IN ELECTRICAL', 3000); ssUpdateHUD();
+            }
+          }
+          document.getElementById('ssDashText').textContent = SS.dashCooldown > 0 ? Math.ceil(SS.dashCooldown) + 's' : 'DASH';
+          ssCheckWin();
+        }
+        ssRender();
+      } else if (activeArcadeGame === 'minecraft' && MC.running) {
+        mcStep(dt);
+      }
+      requestAnimationFrame(masterLoop);
+    }
+
+    window.onload = () => {
+      lastTs = performance.now();
+      requestAnimationFrame(masterLoop);
+    };
+  </script>
+</body>
+</html>
